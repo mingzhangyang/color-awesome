@@ -1,3 +1,7 @@
+import { colorStore, watchSaved } from '../utils/colorStore.js'
+import { showToast } from '../utils/toast.js'
+import { handleSaveButtonClick, renderSaveButton, savePalette, updateSaveButtons } from './saveActions.js'
+
 export class ImageColorPicker {
   constructor() {
     this.canvas = null
@@ -183,6 +187,7 @@ export class ImageColorPicker {
     `
 
     this.setupEventListeners()
+    watchSaved(container, () => updateSaveButtons(container))
   }
 
   setupEventListeners() {
@@ -259,6 +264,8 @@ export class ImageColorPicker {
     this.getElement('clear-colors')?.addEventListener('click', () => {
       this.clearExtractedColors()
     })
+
+    this.getElement('color-grid')?.addEventListener('click', handleSaveButtonClick)
 
     this.getElement('save-palette')?.addEventListener('click', () => {
       this.savePalette()
@@ -515,6 +522,7 @@ export class ImageColorPicker {
     if (this.extractedColors.length > 0) {
       extractedSection.classList.remove('hidden')
       
+      const savedHexes = colorStore.savedHexes()
       colorGrid.innerHTML = this.extractedColors.map(color => `
         <div class="group relative">
           <button class="aspect-square w-full rounded border-2 border-gray-200 cursor-pointer hover:border-gray-400 transition-colors extracted-color-tile"
@@ -522,7 +530,7 @@ export class ImageColorPicker {
                   title="Click to copy ${color.hex}"
                   data-hex="${color.hex}">
           </button>
-          <div class="text-xs text-center mt-1 font-mono">${color.hex}</div>
+          <div class="flex flex-wrap items-center justify-center gap-x-1.5 text-xs mt-1 font-mono">${color.hex}${renderSaveButton(color.hex, savedHexes)}</div>
           
           <!-- Remove button -->
           <button class="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity remove-color-btn"
@@ -580,19 +588,7 @@ export class ImageColorPicker {
       return
     }
 
-    // TODO: Integrate with ColorCollection storage
-    const palettes = JSON.parse(localStorage.getItem('savedPalettes') || '[]')
-    const paletteData = {
-      name: `Palette ${new Date().toLocaleDateString()}`,
-      colors: this.extractedColors,
-      timestamp: new Date().toISOString(),
-      id: Date.now()
-    }
-    
-    palettes.push(paletteData)
-    localStorage.setItem('savedPalettes', JSON.stringify(palettes))
-    
-    alert('Palette saved successfully!')
+    savePalette(`Palette ${new Date().toLocaleDateString()}`, this.extractedColors.map((color) => color.hex))
   }
 
   async extractDominantColors() {
@@ -923,15 +919,7 @@ export class ImageColorPicker {
   }
 
   showToast(message) {
-    const toast = document.createElement('div')
-    toast.className = 'fixed bottom-4 right-4 bg-green-500 text-white px-4 py-2 rounded-lg shadow-lg z-50 animate-slide-up'
-    toast.textContent = message
-    
-    document.body.appendChild(toast)
-    
-    setTimeout(() => {
-      toast.remove()
-    }, 3000)
+    showToast(message)
   }
 
   updateZoom() {

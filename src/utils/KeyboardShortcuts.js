@@ -3,6 +3,8 @@
  * Handles global keyboard shortcuts and accessibility
  */
 
+import { showToast } from './toast.js'
+
 const COMMANDS = [
   { action: 'converter', label: 'Color Converter', key: '1' },
   { action: 'image-picker', label: 'Image Color Picker', key: '2' },
@@ -405,16 +407,6 @@ export class KeyboardShortcuts {
   }
 
   showToast(message, type = 'success') {
-    const toast = document.createElement('div')
-    toast.className = `fixed bottom-4 right-4 z-50 px-4 py-2 rounded-lg text-white animate-slide-up ${
-      type === 'error' ? 'bg-red-500' : 'bg-green-500'
-    }`
-    toast.textContent = message
-    document.body.appendChild(toast)
-    
-    setTimeout(() => {
-      toast.classList.add('animate-fade-out')
-      setTimeout(() => toast.remove(), 300)
-    }, 3000)
+    showToast(message, { type })
   }
 }

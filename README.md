@@ -20,7 +20,7 @@ Extract dominant colors and pick precise pixels from uploaded images.
 
 - **Color conversion**: HEX, RGB, HSL, HSV, CMYK, LAB with live preview
 - **Image color picker**: Drag-and-drop, click-to-pick, dominant colors, palettes
-- **Collection management**: Save, tag, favorite, search, filter, sort, drag-and-drop
+- **Collection management**: Save from any swatch, name, tag, favorite, search (also by color word, e.g. "blue"), sort, reorder, undo deletes, and turn a selection into a palette
 - **Shareable deep links**: `/convert?hex=...`, `/palette?name=...&colors=...`
 - **Palette I/O formats**: Import/Export JSON, GPL, and CSS Variables
 - **Keyboard-first UX**: Command palette and shortcuts for speed

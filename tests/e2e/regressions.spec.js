@@ -107,8 +107,9 @@ test('clicking a saved swatch copies it', async ({ page }) => {
 
 test('swatch actions stay reachable next to the swatch', async ({ page }) => {
   await openCollection(page)
-  page.on('dialog', (dialog) => dialog.accept(dialog.type() === 'prompt' ? 'brand' : undefined))
-  await page.locator('.edit-tags-btn').first().click()
+  await page.locator('.edit-color-btn').first().click()
+  await page.getByLabel('Tags, separated by commas').fill('brand')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.locator('.color-item').first()).toContainText('brand')
 
   await page.locator('.delete-color-btn').first().click()

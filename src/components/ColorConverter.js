@@ -1,4 +1,9 @@
 import { AdComponent } from './AdComponent.js'
+import { colorStore, watchSaved } from '../utils/colorStore.js'
+import { showToast } from '../utils/toast.js'
+import {
+  handleSaveButtonClick, openColorEditor, renderSaveButton, saveColor, savePalette, updateSaveButtons
+} from './saveActions.js'
 
 export class ColorConverter {
   constructor(options = {}) {
@@ -13,16 +18,6 @@ export class ColorConverter {
   // Helper method to get elements within this container
   getElement(id) {
     return this.container ? this.container.querySelector(`#${id}`) : null
-  }
-
-  parseStoredArray(key) {
-    try {
-      const value = localStorage.getItem(key)
-      const parsed = value ? JSON.parse(value) : []
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
-      return []
-    }
   }
 
   render(container) {
@@ -225,6 +220,10 @@ export class ColorConverter {
     
     // Use multiple strategies to ensure DOM is ready and values are initialized
     this.initializeColorValues()
+    watchSaved(container, () => {
+      this.updateSavedState()
+      updateSaveButtons(container)
+    })
   }
 
   setupEventListeners() {
@@ -423,6 +422,7 @@ export class ColorConverter {
     const harmonyContainer = getElement('harmony-colors')
     if (harmonyContainer) {
       harmonyContainer.addEventListener('click', (e) => {
+        if (handleSaveButtonClick(e)) return
         const tile = e.target.closest('.harmony-color-tile')
         if (tile && tile.dataset.hex) {
           navigator.clipboard.writeText(tile.dataset.hex)
@@ -627,43 +627,27 @@ export class ColorConverter {
       return
     }
 
-    const colors = this.parseStoredArray('savedColors')
-    const hex = this.normalizeHex(this.currentColor)
-    const rgb = this.hexToRgb(hex)
-    
-    // Check if color already exists
-    const existingColor = colors.find(c => this.normalizeHex(c.hex) === hex)
-    if (existingColor) {
-      existingColor.lastUsed = new Date().toISOString()
-      existingColor.usageCount = (existingColor.usageCount || 0) + 1
-      localStorage.setItem('savedColors', JSON.stringify(colors))
-      this.showToast('Color usage updated!')
-      return
+    const existing = colorStore.find(this.currentColor)
+    if (existing) {
+      openColorEditor(existing)
+    } else {
+      saveColor(this.currentColor)
     }
-    
-    const colorData = {
-      hex,
-      r: rgb.r,
-      g: rgb.g,
-      b: rgb.b,
-      timestamp: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-      lastUsed: new Date().toISOString(),
-      id: Date.now(),
-      tags: [],
-      isFavorite: false,
-      usageCount: 1
-    }
-    
-    colors.push(colorData)
-    localStorage.setItem('savedColors', JSON.stringify(colors))
-    
-    this.showToast('Color saved successfully!')
+  }
+
+  // Shows on the button and the harmony swatches what is already in My Colors
+  updateSavedState() {
+    const button = this.getElement('save-color')
+    const isSaved = Boolean(colorStore.find(this.currentColor))
+    button.textContent = isSaved ? '♥ Saved · Edit' : 'Save Color'
+    button.classList.toggle('btn-primary', !isSaved)
+    button.classList.toggle('btn-secondary', isSaved)
   }
 
   updateAccessibilityInfo() {
     // Update validation info
     this.updateColorValidation()
+    this.updateSavedState()
     
     // Update contrast info. This runs on every keystroke, so keep the last valid
     // color while the field is incomplete and never write back to the field here.
@@ -871,6 +855,7 @@ export class ColorConverter {
 
   renderHarmonyColors(colors) {
     const harmonyContainer = this.getElement('harmony-colors')
+    const savedHexes = colorStore.savedHexes()
     harmonyContainer.innerHTML = colors.map(color => `
       <div class="group relative">
         <button class="h-16 w-full rounded border-2 border-gray-200 cursor-pointer hover:border-gray-400 transition-colors harmony-color-tile"
@@ -878,7 +863,7 @@ export class ColorConverter {
                 title="Click to copy ${color}"
                 data-hex="${color}">
         </button>
-        <div class="text-xs text-center mt-1 font-mono">${color}</div>
+        <div class="flex flex-wrap items-center justify-center gap-x-1.5 text-xs mt-1 font-mono">${color}${renderSaveButton(color, savedHexes)}</div>
       </div>
     `).join('')
   }
@@ -913,23 +898,7 @@ export class ColorConverter {
         break
     }
 
-    const palettes = this.parseStoredArray('savedPalettes')
-    const paletteData = {
-      name: `${harmonyType.charAt(0).toUpperCase() + harmonyType.slice(1)} Harmony`,
-      colors: harmonyColors.map(hex => ({
-        hex,
-        rgb: this.hexToRgb(hex),
-        timestamp: new Date().toISOString(),
-        id: Date.now() + Math.random()
-      })),
-      timestamp: new Date().toISOString(),
-      id: Date.now()
-    }
-    
-    palettes.push(paletteData)
-    localStorage.setItem('savedPalettes', JSON.stringify(palettes))
-    
-    this.showToast('Harmony palette saved!')
+    savePalette(`${harmonyType.charAt(0).toUpperCase() + harmonyType.slice(1)} Harmony`, harmonyColors)
   }
 
   normalizeHex(value) {
@@ -1221,17 +1190,7 @@ export class ColorConverter {
   }
 
   showToast(message, type = 'success') {
-    const toast = document.createElement('div')
-    toast.className = `toast-item fixed bottom-4 right-4 text-white px-4 py-2 rounded-lg shadow-lg z-50 animate-slide-up ${
-      type === 'error' ? 'bg-red-500' : 'bg-green-500'
-    }`
-    toast.textContent = message
-    
-    document.body.appendChild(toast)
-    
-    setTimeout(() => {
-      toast.remove()
-    }, 2000)
+    showToast(message, { type })
   }
 
   initializeColorValues() {

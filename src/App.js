@@ -364,7 +364,8 @@ export class App {
       }
       case 'collection': {
         const collection = new ColorCollection({
-          sharedPalette: this.initialCollectionState.sharedPalette || null
+          sharedPalette: this.initialCollectionState.sharedPalette || null,
+          onOpenColor: (hex) => this.openInConverter(hex)
         })
         collection.render(newContent)
         break
@@ -429,7 +430,9 @@ export class App {
 
     this.previousView = this.currentView
     this.currentView = view
+    this.isSwitchingView = true
     this.renderCurrentView()
+    this.isSwitchingView = false
 
     if (this.mobileNavigation) {
       this.mobileNavigation.updateActiveView(view)
@@ -452,6 +455,11 @@ export class App {
     this.updateSeoMetadata(view)
   }
 
+  openInConverter(hex) {
+    this.initialConverterState.hex = hex
+    this.switchView('converter')
+  }
+
   handleConverterStateChange(state) {
     if (!state) return
 
@@ -459,12 +467,16 @@ export class App {
       ...this.converterShareState,
       ...state
     }
+    // Come back to the same color after visiting another view
+    this.initialConverterState.hex = state.hex
+    this.initialConverterState.contrast = state.contrast
 
     if (state.sharePath) {
       this.converterLandingPath = state.sharePath
     }
 
-    if (this.currentView !== 'converter') return
+    // While switching views, switchView adds the history entry itself
+    if (this.currentView !== 'converter' || this.isSwitchingView) return
 
     const targetUrl = this.buildConverterUrl(this.converterShareState)
     const currentUrl = `${window.location.pathname}${window.location.search}`

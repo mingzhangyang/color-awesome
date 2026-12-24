@@ -119,7 +119,7 @@ describe('ColorCollection', () => {
     const container = mount(collection)
 
     expect(container.querySelector('img')).toBeNull()
-    expect(container.querySelector('.color-item span').textContent).toBe(MARKUP)
+    expect(container.querySelector('.tag-chip').textContent).toBe(MARKUP)
     expect(container.querySelector('#tag-filter').options[1].value).toBe(MARKUP)
 
     container.querySelector('.view-toggle[data-view="palettes"]').click()
