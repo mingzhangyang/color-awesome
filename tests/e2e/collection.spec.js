@@ -5,7 +5,7 @@
  */
 
 import { test, expect } from '@playwright/test'
-import { openView, stopAnimations } from './helpers.js'
+import { openView } from './helpers.js'
 
 const COLORS = [['#ff0000', 'Tomato'], ['#00ff00', ''], ['#0000ff', 'Ocean']].map(([hex, name], index) => {
   const savedAt = new Date(Date.UTC(2026, 0, 10 - index)).toISOString()
@@ -20,8 +20,6 @@ async function openCollection(page, colors = COLORS) {
   await page.goto('/collection')
   await expect(page.locator('.color-item')).toHaveCount(colors.length)
 }
-
-test.beforeEach(({ context }) => stopAnimations(context))
 
 test('a color can be saved, named and found again', async ({ page }) => {
   await page.goto('/convert')
@@ -54,7 +52,13 @@ test('a saved color opens in the converter, and Back returns to the collection',
 
 test('colors can be dragged into a lasting order', async ({ page }) => {
   await openCollection(page)
-  await page.locator('#toggle-drag-mode').click()
+  // Headless Firefox sometimes shifts its window frame just after a page opens,
+  // and a click made at that moment is lost, so make sure the mode is on
+  const organize = page.locator('#toggle-drag-mode')
+  await expect(async () => {
+    if (await organize.getAttribute('aria-pressed') !== 'true') await organize.click()
+    await expect(organize).toHaveAttribute('aria-pressed', 'true', { timeout: 1000 })
+  }).toPass()
   await page.locator('.color-item').first().dragTo(page.locator('.color-item').nth(2))
   await expect.poll(() => shownColors(page)).toEqual(['#00ff00', '#0000ff', '#ff0000'])
 
