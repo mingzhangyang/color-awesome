@@ -240,8 +240,11 @@ export class ImageColorPicker {
       uploadArea.classList.remove('border-primary-300', 'bg-primary-50')
       
       const file = e.dataTransfer.files[0]
-      if (file && file.type.startsWith('image/')) {
+      if (!file) return
+      if (file.type.startsWith('image/')) {
         this.loadImage(file)
+      } else {
+        this.reportUnreadableFile()
       }
     })
 
@@ -373,11 +376,19 @@ export class ImageColorPicker {
       img.onload = () => {
         this.displayImage(img)
       }
+      img.onerror = () => this.reportUnreadableFile()
       
       img.src = /** @type {string} */ (e.target.result)
     }
     
     reader.readAsDataURL(file)
+  }
+
+  reportUnreadableFile() {
+    showToast('That file could not be read as an image', { type: 'error' })
+    // Lets the same file be chosen again, for example after it has been repaired
+    const input = this.getElement('image-input')
+    if (input) input.value = ''
   }
 
   loadImageFromUrl(url) {
@@ -431,7 +442,9 @@ export class ImageColorPicker {
     canvas.width = displayWidth
     canvas.height = displayHeight
 
-    // Draw image
+    // Draw image. Small images are enlarged without smoothing, which would blend
+    // neighbouring pixels into colors that are not in the picture.
+    ctx.imageSmoothingEnabled = ratio < 1
     ctx.drawImage(img, 0, 0, displayWidth, displayHeight)
 
     // Store image data for color picking
