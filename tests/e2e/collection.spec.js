@@ -52,6 +52,8 @@ test('a saved color opens in the converter, and Back returns to the collection',
 test('colors can be dragged into a lasting order', async ({ page }) => {
   await openCollection(page)
   await page.locator('#toggle-drag-mode').click()
+  // The page scrolls smoothly; a drag that starts while it still moves misses its target
+  await page.locator('#colors-grid').evaluate((grid) => grid.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await page.locator('.color-item').first().dragTo(page.locator('.color-item').nth(2))
   await expect.poll(() => shownColors(page)).toEqual(['#00ff00', '#0000ff', '#ff0000'])
 
