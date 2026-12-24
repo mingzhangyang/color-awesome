@@ -152,7 +152,7 @@ export class PerformanceOptimizer {
 
       // First Input Delay
       new PerformanceObserver((entryList) => {
-        const entries = entryList.getEntries()
+        const entries = /** @type {PerformanceEventTiming[]} */ (entryList.getEntries())
         entries.forEach(entry => {
           console.log('FID:', entry.processingStart - entry.startTime)
         })
@@ -160,7 +160,9 @@ export class PerformanceOptimizer {
 
       // Cumulative Layout Shift
       new PerformanceObserver((entryList) => {
-        const entries = entryList.getEntries()
+        const entries = /** @type {(PerformanceEntry & { hadRecentInput: boolean, value: number })[]} */ (
+          entryList.getEntries()
+        )
         let cls = 0
         entries.forEach(entry => {
           if (!entry.hadRecentInput) {
@@ -190,7 +192,7 @@ export class PerformanceOptimizer {
   // Throttle utility for performance
   throttle(func, limit) {
     let inThrottle
-    return function(...args) {
+    return /** @this {unknown} */ function(...args) {
       if (!inThrottle) {
         func.apply(this, args)
         inThrottle = true
@@ -271,13 +273,11 @@ export class PerformanceOptimizer {
         
         switch (operation) {
           case 'extractDominantColor':
-            const dominantColor = extractDominantColor(imageData)
-            self.postMessage({ result: dominantColor })
+            self.postMessage({ result: extractDominantColor(imageData) })
             break
             
           case 'generatePalette':
-            const palette = generateColorPalette(imageData)
-            self.postMessage({ result: palette })
+            self.postMessage({ result: generateColorPalette(imageData) })
             break
             
           default:

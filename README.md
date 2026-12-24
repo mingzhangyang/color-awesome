@@ -76,6 +76,8 @@ npm run worker:deploy
 - Unit/Integration: `npm run test` or `npm run test:run`
 - Coverage: `npm run test:coverage`
 - E2E (Playwright): `npm run test:e2e` (ensure the dev server is running)
+- Lint: `npm run lint` (`npm run lint:fix` applies safe fixes)
+- Types: `npm run type-check` (checks the JavaScript sources through JSDoc)
 
 ## Keyboard Shortcuts
 

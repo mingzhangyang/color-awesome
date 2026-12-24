@@ -1,0 +1,22 @@
+{
+  // Type-checks the plain JavaScript sources; Vite does the building.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node", "vite/client"],
+    "skipLibCheck": true,
+
+    // Strict, except for the checks that need type annotations all over the code
+    "strict": true,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "useUnknownInCatchVariables": false
+  },
+  // Tests are left out: they replace browser APIs with partial mocks
+  "include": ["src", "worker", "scripts", "*.config.js", "*.config.mjs"]
+}

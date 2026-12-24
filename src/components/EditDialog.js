@@ -80,7 +80,8 @@ export function openEditDialog({ title, item, tagsOnly = false, onSave, onOpenCo
   `
 
   const form = dialog.querySelector('form')
-  const tagsInput = form.elements.namedItem('tags')
+  const field = (name) => /** @type {HTMLInputElement} */ (form.elements.namedItem(name))
+  const tagsInput = field('tags')
   const close = () => {
     dialog.remove()
     onClose?.()
@@ -88,7 +89,8 @@ export function openEditDialog({ title, item, tagsOnly = false, onSave, onOpenCo
 
   const markActiveTags = () => {
     const active = parseTags(tagsInput.value)
-    form.querySelectorAll('[data-tag]').forEach((button) => {
+    const buttons = /** @type {NodeListOf<HTMLElement>} */ (form.querySelectorAll('[data-tag]'))
+    buttons.forEach((button) => {
       const isActive = active.includes(button.dataset.tag)
       button.setAttribute('aria-pressed', String(isActive))
       button.classList.toggle('ring-2', isActive)
@@ -97,7 +99,7 @@ export function openEditDialog({ title, item, tagsOnly = false, onSave, onOpenCo
   }
 
   dialog.addEventListener('click', (e) => {
-    const target = e.target
+    const target = /** @type {HTMLElement} */ (e.target)
     if (target === dialog || target.closest('[data-close]')) {
       close()
     } else if (target.closest('[data-open]')) {
@@ -120,7 +122,8 @@ export function openEditDialog({ title, item, tagsOnly = false, onSave, onOpenCo
     if (e.key === 'Escape') {
       close()
     } else if (e.key === 'Tab') {
-      const focusable = [...form.querySelectorAll('button, input')].filter((element) => !element.closest('[hidden]'))
+      const focusable = [.../** @type {NodeListOf<HTMLElement>} */ (form.querySelectorAll('button, input'))]
+        .filter((element) => !element.closest('[hidden]'))
       const edge = e.shiftKey ? focusable[0] : focusable.at(-1)
       if (document.activeElement === edge || document.activeElement === dialog) {
         e.preventDefault()
@@ -135,8 +138,8 @@ export function openEditDialog({ title, item, tagsOnly = false, onSave, onOpenCo
     onSave({
       tags: parseTags(tagsInput.value),
       ...(tagsOnly ? {} : {
-        name: form.elements.namedItem('name').value.trim(),
-        isFavorite: form.elements.namedItem('favorite').checked
+        name: field('name').value.trim(),
+        isFavorite: field('favorite').checked
       })
     })
     close()
@@ -144,6 +147,6 @@ export function openEditDialog({ title, item, tagsOnly = false, onSave, onOpenCo
 
   document.body.appendChild(dialog)
   markActiveTags()
-  form.elements.namedItem(tagsOnly ? 'tags' : 'name').focus()
+  field(tagsOnly ? 'tags' : 'name').focus()
   return dialog
 }

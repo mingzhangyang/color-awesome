@@ -3,7 +3,7 @@
  * Global setup for all tests
  */
 
-import { vi } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import 'jsdom'
 
 // Mock browser APIs
@@ -32,7 +32,7 @@ global.localStorage = localStorageMock
 global.sessionStorage = localStorageMock
 
 // Mock IntersectionObserver
-global.IntersectionObserver = vi.fn().mockImplementation((callback) => ({
+global.IntersectionObserver = vi.fn().mockImplementation(() => ({
   observe: vi.fn(),
   unobserve: vi.fn(),
   disconnect: vi.fn()
@@ -110,7 +110,7 @@ global.FileReader = class FileReader {
     this.onabort = null
   }
 
-  readAsDataURL(file) {
+  readAsDataURL() {
     setTimeout(() => {
       this.readyState = 2
       this.result = 'data:image/jpeg;base64,mock-base64-data'
@@ -118,7 +118,7 @@ global.FileReader = class FileReader {
     }, 10)
   }
 
-  readAsText(file) {
+  readAsText() {
     setTimeout(() => {
       this.readyState = 2
       this.result = 'mock file content'
@@ -209,7 +209,7 @@ global.Worker = class Worker {
     this.onerror = null
   }
 
-  postMessage(message) {
+  postMessage() {
     setTimeout(() => {
       if (this.onmessage) {
         this.onmessage({ data: { result: 'mock worker result' } })

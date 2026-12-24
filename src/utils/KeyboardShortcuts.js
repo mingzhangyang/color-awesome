@@ -147,7 +147,7 @@ export class KeyboardShortcuts {
     }
 
     results.addEventListener('click', (e) => {
-      const item = e.target.closest('.command-item')
+      const item = /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest('.command-item'))
       if (item) runCommand(item.dataset.action)
     })
 
@@ -266,7 +266,9 @@ export class KeyboardShortcuts {
 
   copyCurrentColor() {
     // Try to find and copy the current color being displayed
-    const colorDisplay = document.querySelector('.color-preview, .current-color, [data-color]')
+    const colorDisplay = /** @type {HTMLElement} */ (
+      document.querySelector('.color-preview, .current-color, [data-color]')
+    )
     if (colorDisplay) {
       const color = colorDisplay.style.backgroundColor || colorDisplay.dataset.color
       if (color) {
@@ -289,9 +291,9 @@ export class KeyboardShortcuts {
   applyColor(text) {
     if (!this.isValidColor(text)) return false
 
-    const colorInput = document.querySelector(
+    const colorInput = /** @type {HTMLInputElement} */ (document.querySelector(
       '#hex-input, input[type="color"], input[name*="color"]'
-    )
+    ))
     if (!colorInput) return false
 
     colorInput.value = colorInput.id === 'hex-input' ? this.toHexColor(text) : text
@@ -302,16 +304,18 @@ export class KeyboardShortcuts {
 
   saveCurrentColor() {
     // Trigger save action if available
-    const saveButton = document.querySelector(
+    const saveButton = /** @type {HTMLElement} */ (document.querySelector(
       '#save-color, .save-color-btn, [data-action="save"], .save-color, button[onclick*="save"]'
-    )
+    ))
     if (saveButton) {
       saveButton.click()
     }
   }
 
   focusSearch() {
-    const searchInput = document.querySelector('input[type="search"], input[placeholder*="search"], .search-input')
+    const searchInput = /** @type {HTMLInputElement} */ (
+      document.querySelector('input[type="search"], input[placeholder*="search"], .search-input')
+    )
     if (searchInput) {
       searchInput.focus()
       searchInput.select()
@@ -319,7 +323,9 @@ export class KeyboardShortcuts {
   }
 
   toggleFavorites() {
-    const favoritesButton = document.querySelector('[data-filter="favorites"], .favorites-filter')
+    const favoritesButton = /** @type {HTMLElement} */ (
+      document.querySelector('[data-filter="favorites"], .favorites-filter')
+    )
     if (favoritesButton) {
       favoritesButton.click()
     }
@@ -354,7 +360,9 @@ export class KeyboardShortcuts {
     })
 
     // Enhance color swatches
-    const colorSwatches = document.querySelectorAll('.color-swatch, [data-color]')
+    const colorSwatches = /** @type {NodeListOf<HTMLElement>} */ (
+      document.querySelectorAll('.color-swatch, [data-color]')
+    )
     colorSwatches.forEach(swatch => {
       if (!swatch.getAttribute('aria-label')) {
         const color = swatch.dataset.color || swatch.style.backgroundColor

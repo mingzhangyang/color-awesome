@@ -204,22 +204,24 @@ export class App {
 
     // Add focus indicators
     document.addEventListener('focusin', (e) => {
-      if (e.target.matches('button, input, select, textarea, [tabindex]')) {
-        e.target.classList.add('focus-ring')
+      const target = /** @type {Element} */ (e.target)
+      if (target.matches('button, input, select, textarea, [tabindex]')) {
+        target.classList.add('focus-ring')
       }
     })
 
     document.addEventListener('focusout', (e) => {
-      e.target.classList.remove('focus-ring')
+      const target = /** @type {Element} */ (e.target)
+      target.classList.remove('focus-ring')
     })
   }
 
   handleTabNavigation(e) {
     const modal = document.querySelector('.modal:not(.hidden), [role="dialog"]:not(.hidden)')
     if (modal) {
-      const focusableElements = modal.querySelectorAll(
+      const focusableElements = /** @type {NodeListOf<HTMLElement>} */ (modal.querySelectorAll(
         'button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      )
+      ))
       const firstElement = focusableElements[0]
       const lastElement = focusableElements[focusableElements.length - 1]
 
@@ -643,7 +645,7 @@ export class App {
     if ('performance' in window) {
       window.addEventListener('load', () => {
         setTimeout(() => {
-          const navigation = performance.getEntriesByType('navigation')[0]
+          const navigation = /** @type {PerformanceNavigationTiming} */ (performance.getEntriesByType('navigation')[0])
           if (navigation) {
             console.log(`Page load time: ${navigation.loadEventEnd - navigation.loadEventStart}ms`)
           }

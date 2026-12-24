@@ -250,7 +250,7 @@ export class ImageColorPicker {
       if (e.target && e.target.id === 'image-canvas') {
         try {
           this.pickColorFromCanvas(e)
-        } catch (err) {
+        } catch {
           alert('Unable to read image pixels (CORS). Please download and upload the image instead.')
         }
       }
@@ -374,7 +374,7 @@ export class ImageColorPicker {
         this.displayImage(img)
       }
       
-      img.src = e.target.result
+      img.src = /** @type {string} */ (e.target.result)
     }
     
     reader.readAsDataURL(file)
@@ -795,7 +795,7 @@ export class ImageColorPicker {
       
       // Categorize hue
       const hue = hsl.h
-      let hueCategory = ''
+      let hueCategory
       if (hue >= 0 && hue < 60) hueCategory = 'Red-Orange'
       else if (hue >= 60 && hue < 120) hueCategory = 'Yellow-Green'
       else if (hue >= 120 && hue < 180) hueCategory = 'Green-Cyan'
@@ -861,11 +861,11 @@ export class ImageColorPicker {
               <span class="text-gray-600 block mb-2">Hue Distribution:</span>
               <div class="space-y-1">
                 ${Array.from(analysis.hueDistribution.entries()).map(([hue, count]) => 
-                  `<div class="flex justify-between text-sm">
+    `<div class="flex justify-between text-sm">
                     <span>${hue}:</span>
                     <span>${count} color${count > 1 ? 's' : ''}</span>
                   </div>`
-                ).join('')}
+  ).join('')}
               </div>
             </div>
           </div>

@@ -57,6 +57,7 @@ export function hexToHsl(value) {
   return { h: h * 60, s: s * 100, l: l * 100 }
 }
 
+/** @type {[upTo: number, family: string][]} */
 const HUE_FAMILIES = [
   [15, 'red'], [45, 'orange'], [70, 'yellow'], [165, 'green'],
   [195, 'teal'], [255, 'blue'], [290, 'purple'], [345, 'pink'], [361, 'red']

@@ -36,7 +36,7 @@ const COMPARE = {
   newest: (a, b) => savedAt(b) - savedAt(a),
   oldest: (a, b) => savedAt(a) - savedAt(b),
   // Named items first, then the rest by HEX
-  name: (a, b) => (!a.name - !b.name) || (a.name || itemHexes(a)[0] || '').localeCompare(b.name || itemHexes(b)[0] || ''),
+  name: (a, b) => (Number(!a.name) - Number(!b.name)) || (a.name || itemHexes(a)[0] || '').localeCompare(b.name || itemHexes(b)[0] || ''),
   hue: (a, b) => hueRank(a) - hueRank(b),
   'most-used': (a, b) => (b.usageCount || 0) - (a.usageCount || 0),
   custom: () => 0
@@ -389,7 +389,8 @@ export class ColorCollection {
 
   renderContent() {
     const content = this.getElement('collection-content')
-    const focused = content.contains(document.activeElement) ? document.activeElement : null
+    const active = /** @type {HTMLElement} */ (document.activeElement)
+    const focused = content.contains(active) ? active : null
     const focusedHeart = [...content.querySelectorAll('.save-swatch-btn')].indexOf(focused)
     const isColors = this.currentView === 'colors'
     const all = isColors ? this.savedColors : this.savedPalettes
@@ -579,7 +580,7 @@ export class ColorCollection {
 
     switch (action) {
       case 'go-to':
-        document.querySelector(`nav [data-view="${target}"]`)?.click()
+        /** @type {HTMLElement} */ (document.querySelector(`nav [data-view="${target}"]`))?.click()
         return
       case 'clear-filters':
         this.searchQuery = ''
@@ -799,8 +800,8 @@ export class ColorCollection {
     input.type = 'file'
     input.accept = '.json,.gpl,.css,.txt'
     
-    input.onchange = (e) => {
-      const file = e.target.files[0]
+    input.onchange = () => {
+      const file = input.files[0]
       if (file) {
         const reader = new FileReader()
         reader.onload = (event) => {

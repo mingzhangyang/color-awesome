@@ -164,7 +164,7 @@ export function initializeAllAds() {
       const ads = document.querySelectorAll('.adsbygoogle:not([data-adsbygoogle-status])')
       if (ads.length > 0) {
         console.log(`Initializing ${ads.length} new ads`)
-        ads.forEach(ad => {
+        ads.forEach(() => {
           try {
             window.adsbygoogle.push({})
           } catch (error) {
