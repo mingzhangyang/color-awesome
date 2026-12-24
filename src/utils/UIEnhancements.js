@@ -12,7 +12,6 @@ export class UIEnhancements {
   init() {
     this.setupGlobalStyles()
     this.initializeAnimations()
-    this.setupIntersectionObserver()
   }
 
   setupGlobalStyles() {
@@ -88,10 +87,6 @@ export class UIEnhancements {
       }
 
       /* Enhanced Animations */
-      .animate-fade-in-up {
-        animation: fadeInUp 0.5s ease-out;
-      }
-
       .animate-slide-in-left {
         animation: slideInLeft 0.4s ease-out;
       }
@@ -106,17 +101,6 @@ export class UIEnhancements {
 
       .animate-pulse-slow {
         animation: pulse 2s infinite;
-      }
-
-      @keyframes fadeInUp {
-        from {
-          opacity: 0;
-          transform: translateY(20px);
-        }
-        to {
-          opacity: 1;
-          transform: translateY(0);
-        }
       }
 
       @keyframes slideInLeft {
@@ -242,26 +226,6 @@ export class UIEnhancements {
         el.classList.add('hover-lift')
       }
     })
-  }
-
-  setupIntersectionObserver() {
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('animate-fade-in-up')
-          observer.unobserve(entry.target)
-        }
-      })
-    }, {
-      threshold: 0.1,
-      rootMargin: '0px 0px -50px 0px'
-    })
-
-    // Observe elements that should animate in
-    setTimeout(() => {
-      const animatedElements = document.querySelectorAll('.card, .color-item, .tool-section')
-      animatedElements.forEach(el => observer.observe(el))
-    }, 100)
   }
 
   // Loading state management
@@ -567,18 +531,5 @@ export class UIEnhancements {
     buttons.forEach(button => {
       this.addRippleEffect(button)
     })
-    
-    // Setup intersection observer for new elements
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('animate-fade-in-up')
-          observer.unobserve(entry.target)
-        }
-      })
-    }, { threshold: 0.1 })
-    
-    const animatedElements = container.querySelectorAll('.card, .color-item, .tool-section')
-    animatedElements.forEach(el => observer.observe(el))
   }
 }

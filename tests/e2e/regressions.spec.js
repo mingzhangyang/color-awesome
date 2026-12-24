@@ -40,6 +40,21 @@ async function loadGridImage(page) {
   await expect(page.locator('#canvas-container')).toBeVisible()
 }
 
+// Cards used to jump 20px and slide back up here, losing clicks and drags in progress
+test('controls stay put when a card scrolls into view', async ({ page }) => {
+  await loadGridImage(page)
+  const tops = await page.locator('#zoom-in').evaluate(async (button) => {
+    button.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const seen = new Set()
+    for (const start = performance.now(); performance.now() - start < 600;) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      seen.add(Math.round(button.getBoundingClientRect().top))
+    }
+    return [...seen]
+  })
+  expect(tops).toHaveLength(1)
+})
+
 test('contrast color can be typed', async ({ page }) => {
   await page.goto('/contrast-checker?hex=ffffff')
   const input = page.locator('#contrast-color')

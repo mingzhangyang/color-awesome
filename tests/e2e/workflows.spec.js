@@ -4,7 +4,7 @@
  */
 
 import { test, expect } from '@playwright/test'
-import { openView, stopAnimations } from './helpers.js'
+import { openView } from './helpers.js'
 
 // A 400x200 picture, blue on the left and red on the right, which the picker
 // shows enlarged to 800x400. Both colors are multiples of 16, so dominant color
@@ -47,7 +47,6 @@ async function saveWithDetails(page, hex, name, tags = '') {
 
 test.describe('Color Awesome E2E Tests', () => {
   test.beforeEach(async ({ page, context }) => {
-    await stopAnimations(context)
     // Ads, fonts and analytics are not under test and would make runs depend on the internet
     await context.route((url) => url.hostname !== 'localhost', (route) => route.abort())
     await page.goto('/')
