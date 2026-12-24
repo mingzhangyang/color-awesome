@@ -5,16 +5,61 @@
 
 import { test, expect } from '@playwright/test'
 
+// A 400x200 picture, blue on the left and red on the right, which the picker
+// shows enlarged to 800x400. Both colors are multiples of 16, so dominant color
+// extraction returns them unchanged.
+const BLUE = '#2040c0'
+const RED = '#d03030'
+
+async function uploadImage(page) {
+  const base64 = await page.evaluate(([left, right]) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 400
+    canvas.height = 200
+    const context = canvas.getContext('2d')
+    context.fillStyle = left
+    context.fillRect(0, 0, 200, 200)
+    context.fillStyle = right
+    context.fillRect(200, 0, 200, 200)
+    return canvas.toDataURL('image/png').split(',')[1]
+  }, [BLUE, RED])
+  await page.setInputFiles('#image-input', {
+    name: 'two-colors.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(base64, 'base64')
+  })
+  await expect(page.locator('#image-canvas')).toBeVisible()
+}
+
+// Phones show the bottom navigation instead of the top one, so click whichever is visible
+const openView = (page, view) => page.locator(`[data-view="${view}"]:visible`).and(page.getByRole('button')).click()
+
+const shownView = (page, view) => page.locator(`.view-content[data-view="${view}"]`)
+
+// Saves the converter's current color, then names and tags it from the toast
+async function saveWithDetails(page, hex, name, tags = '') {
+  await page.fill('#hex-input', hex)
+  await page.click('#save-color')
+  await page.getByRole('button', { name: 'Add name' }).last().click()
+  await page.getByLabel('Name').fill(name)
+  await page.getByLabel('Tags, separated by commas').fill(tags)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.locator('#edit-dialog')).toHaveCount(0)
+}
+
 test.describe('Color Awesome E2E Tests', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('http://localhost:3000')
-    await page.waitForLoadState('networkidle')
+  test.beforeEach(async ({ page, context }) => {
+    // Ads, fonts and analytics are not under test and would make runs depend on the internet
+    await context.route((url) => url.hostname !== 'localhost', (route) => route.abort())
+    await page.goto('/')
+    await expect(page.locator('.view-content')).toBeVisible()
+    await expect(page.locator('.skip-link')).toBeAttached()
   })
 
   test.describe('Color Converter Workflow', () => {
     test('should convert colors between formats', async ({ page }) => {
       // Navigate to converter
-      await page.click('nav button[data-view="converter"]')
+      await openView(page, 'converter')
       
       // Wait for converter to load
       await page.waitForSelector('.color-converter')
@@ -37,112 +82,82 @@ test.describe('Color Awesome E2E Tests', () => {
     })
 
     test('should save color to collection', async ({ page }) => {
-      await page.click('nav button[data-view="converter"]')
-      await page.fill('#hex-input', '#3b82f6')
-      
-      // Save color
+      await page.fill('#hex-input', '#7c3aed')
       await page.click('#save-color')
-      
-      // Add color name
-      await page.fill('.color-name-input', 'Primary Blue')
-      await page.click('.confirm-save-btn')
-      
-      // Verify success toast
-      await expect(page.locator('.toast-item')).toContainText('Color saved')
-      
-      // Navigate to collection and verify
-      await page.click('nav button[data-view="collection"]')
-      await expect(page.locator('.color-item')).toContainText('Primary Blue')
+
+      await expect(page.locator('.toast-item')).toContainText('Saved to My Colors')
+      await expect(page.locator('#save-color')).toContainText('Saved')
+
+      await openView(page, 'collection')
+      await expect(page.locator('.color-item')).toHaveCount(1)
+      await expect(page.locator('.color-item')).toContainText('#7c3aed')
     })
 
     test('should copy color to clipboard', async ({ page }) => {
-      await page.click('nav button[data-view="converter"]')
-      await page.fill('input[type="color"]', '#ff6b35')
-      
-      // Grant clipboard permissions
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-      
-      // Copy color
+      await page.fill('#hex-input', '#ff6b35')
       await page.click('#copy-hex')
-      
-      // Verify clipboard content
-      const clipboardText = await page.evaluate(() => navigator.clipboard.readText())
-      expect(clipboardText).toBe('#ff6b35')
-      
-      // Verify success toast
-      await expect(page.locator('.toast-item')).toContainText('Copied')
+
+      await expect(page.locator('.toast-item')).toContainText('HEX copied')
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('#ff6b35')
     })
   })
 
   test.describe('Image Color Picker Workflow', () => {
     test('should upload and analyze image', async ({ page }) => {
-      await page.click('nav button[data-view="image-picker"]')
-      await page.waitForSelector('.image-picker')
-      
-      // Upload test image
-      const fileInput = page.locator('input[type="file"]')
-      await fileInput.setInputFiles('./tests/fixtures/test-image.jpg')
-      
-      // Wait for image to load
-      await page.waitForSelector('#image-canvas')
-      await expect(page.locator('#image-canvas')).toBeVisible()
-      
-      // Extract dominant colors
+      await openView(page, 'image-picker')
+      await uploadImage(page)
       await page.click('#extract-dominant')
-      await page.waitForSelector('.dominant-colors')
-      
-      // Verify colors are extracted
-      const colorSwatches = page.locator('.extracted-color-tile')
-      await expect(colorSwatches).toHaveCount.greaterThan(0)
+
+      const tiles = page.locator('.extracted-color-tile')
+      await expect(tiles).toHaveCount(2)
+      expect((await tiles.evaluateAll((all) => all.map((tile) => tile.dataset.hex))).sort())
+        .toEqual([BLUE, RED])
     })
 
     test('should pick color from image', async ({ page }) => {
-      await page.click('nav button[data-view="image-picker"]')
-      await page.locator('input[type="file"]').setInputFiles('./tests/fixtures/test-image.jpg')
-      await page.waitForSelector('#image-canvas')
-      
-      // Click on image to pick color
-      await page.click('#image-canvas', { position: { x: 100, y: 100 } })
-      
-      // Verify color preview is shown
-      await expect(page.locator('.picked-color-preview')).toBeVisible()
-      
-      // Verify hex value is displayed
-      const hexValue = page.locator('.picked-color-hex')
-      await expect(hexValue).toContainText('#')
+      await openView(page, 'image-picker')
+      await uploadImage(page)
+      await page.click('#image-canvas', { position: { x: 600, y: 200 } })
+
+      await expect(page.locator('.extracted-color-tile')).toHaveAttribute('data-hex', RED)
+      await expect(page.locator('#live-color-hex')).toHaveText(RED)
     })
 
     test('should use eyedropper mode', async ({ page }) => {
-      await page.click('nav button[data-view="image-picker"]')
-      await page.locator('input[type="file"]').setInputFiles('./tests/fixtures/test-image.jpg')
-      
-      // Enable eyedropper mode
-      await page.click('#toggle-eyedropper')
-      // The app toggles button state; verify zoom/interaction instead
-      
-      // Pick color in eyedropper mode
-      await page.click('#image-canvas', { position: { x: 150, y: 150 } })
-      
-      // Verify precision picking
-      await expect(page.locator('.eyedropper-coordinates')).toBeVisible()
+      await openView(page, 'image-picker')
+      await uploadImage(page)
+      const toggle = page.locator('#toggle-eyedropper')
+      await toggle.click()
+      await expect(toggle).toContainText('Normal Mode')
+
+      await page.hover('#image-canvas', { position: { x: 200, y: 100 } })
+      await expect(page.locator('#picker-coordinates')).toHaveText('200, 100')
+      await expect(page.locator('#picker-color')).toHaveText(BLUE)
+
+      await toggle.click()
+      await expect(toggle).toContainText('Eyedropper')
     })
 
     test('should zoom in and out', async ({ page }) => {
-      await page.click('nav button[data-view="image-picker"]')
-      await page.locator('input[type="file"]').setInputFiles('./tests/fixtures/test-image.jpg')
-      
-      // Zoom in
+      await openView(page, 'image-picker')
+      await uploadImage(page)
+      const level = page.locator('#zoom-level')
+      const shownWidth = async () => Math.round((await page.locator('#image-canvas').boundingBox()).width)
+
       await page.click('#zoom-in')
-      const zoomLevel = page.locator('.zoom-level')
-      await expect(zoomLevel).toContainText('110%')
-      
-      // Zoom out
+      await expect(level).toHaveText('120%')
+      await expect.poll(shownWidth).toBe(960)
+
       await page.click('#zoom-out')
-      await expect(zoomLevel).toContainText('100%')
-      
-      // Reset zoom
+      await expect(level).toHaveText('100%')
+
+      await page.click('#zoom-in')
+      await page.click('#zoom-in')
+      await expect(level).toHaveText('144%')
       await page.click('#zoom-reset')
-      await expect(zoomLevel).toContainText('100%')
+      await expect(level).toHaveText('100%')
+      await expect.poll(shownWidth).toBe(800)
     })
   })
 
@@ -159,7 +174,7 @@ test.describe('Color Awesome E2E Tests', () => {
       })
       
       await page.reload()
-      await page.click('nav button[data-view="collection"]')
+      await openView(page, 'collection')
       
       // Verify colors are displayed
       const colorItems = page.locator('.color-item')
@@ -180,7 +195,7 @@ test.describe('Color Awesome E2E Tests', () => {
       })
       
       await page.reload()
-      await page.click('nav button[data-view="collection"]')
+      await openView(page, 'collection')
       
       // Apply favorites filter
       await page.click('button[data-filter="favorites"]')
@@ -192,26 +207,15 @@ test.describe('Color Awesome E2E Tests', () => {
     })
 
     test('should add and filter by tags', async ({ page }) => {
-      await page.click('nav button[data-view="collection"]')
-      
-      // Add a color first
-      await page.click('nav button[data-view="converter"]')
-      await page.fill('input[type="color"]', '#purple')
-      await page.click('.save-color-btn')
-      await page.fill('.color-name-input', 'Purple')
-      
-      // Add tags
-      await page.fill('.tags-input', 'secondary, cool')
-      await page.click('.confirm-save-btn')
-      
-      // Go back to collection
-      await page.click('nav button[data-view="collection"]')
-      
-      // Filter by tag
-      await page.click('.tag-filter[data-tag="cool"]')
-      
-      // Verify filtering works
-      await expect(page.locator('.color-item:visible')).toContainText('Purple')
+      await saveWithDetails(page, '#800080', 'Purple', 'secondary, cool')
+      await saveWithDetails(page, '#ffd700', 'Gold', 'warm')
+
+      await openView(page, 'collection')
+      await expect(page.locator('.color-item')).toHaveCount(2)
+
+      await page.selectOption('#tag-filter', 'cool')
+      await expect(page.locator('.color-item')).toHaveCount(1)
+      await expect(page.locator('.color-item')).toContainText('Purple')
     })
 
     test('should reorder colors with drag and drop', async ({ page }) => {
@@ -225,7 +229,7 @@ test.describe('Color Awesome E2E Tests', () => {
       })
       
       await page.reload()
-      await page.click('nav button[data-view="collection"]')
+      await openView(page, 'collection')
       
       // Enable organize mode
       await page.click('.organize-mode-btn')
@@ -252,7 +256,7 @@ test.describe('Color Awesome E2E Tests', () => {
       })
       
       await page.reload()
-      await page.click('nav button[data-view="collection"]')
+      await openView(page, 'collection')
       
       // Search for colors
       await page.fill('.search-input', 'red')
@@ -266,15 +270,10 @@ test.describe('Color Awesome E2E Tests', () => {
 
   test.describe('Keyboard Shortcuts', () => {
     test('should navigate with number keys', async ({ page }) => {
-      // Test navigation shortcuts
-      await page.keyboard.press('1')
-      await expect(page.locator('.color-converter')).toBeVisible()
-      
-      await page.keyboard.press('2')
-      await expect(page.locator('.image-picker')).toBeVisible()
-      
-      await page.keyboard.press('3')
-      await expect(page.locator('.color-collection')).toBeVisible()
+      for (const [key, view] of [['2', 'image-picker'], ['3', 'collection'], ['4', 'tools'], ['1', 'converter']]) {
+        await page.keyboard.press(key)
+        await expect(shownView(page, view)).toBeVisible()
+      }
     })
 
     test('should open command palette with Ctrl+K', async ({ page }) => {
@@ -308,7 +307,7 @@ test.describe('Color Awesome E2E Tests', () => {
       
       // Test mobile navigation
       await page.click('.mobile-nav button[data-view="image-picker"]')
-      await expect(page.locator('.image-picker')).toBeVisible()
+      await expect(shownView(page, 'image-picker')).toBeVisible()
     })
 
     test('should be touch-friendly', async ({ page }) => {
@@ -345,13 +344,14 @@ test.describe('Color Awesome E2E Tests', () => {
       }
     })
 
-    test('should support keyboard navigation', async ({ page }) => {
+    test('should support keyboard navigation', async ({ page, isMobile }) => {
       // Tab through interactive elements
       await page.keyboard.press('Tab')
       await expect(page.locator('.skip-link')).toBeFocused()
       
+      // The top navigation is hidden on phones, so the converter's first field comes next
       await page.keyboard.press('Tab')
-      await expect(page.locator('nav button').first()).toBeFocused()
+      await expect(page.locator(isMobile ? '#hex-input' : 'nav button').first()).toBeFocused()
       
       // Test focus management in modals
       await page.keyboard.press('Control+k')
@@ -382,7 +382,7 @@ test.describe('Color Awesome E2E Tests', () => {
   test.describe('Performance', () => {
     test('should load within acceptable time', async ({ page }) => {
       const start = Date.now()
-      await page.goto('http://localhost:3000')
+      await page.goto('/')
       await page.waitForLoadState('networkidle')
       const loadTime = Date.now() - start
       
@@ -404,7 +404,7 @@ test.describe('Color Awesome E2E Tests', () => {
       })
       
       await page.reload()
-      await page.click('nav button[data-view="collection"]')
+      await openView(page, 'collection')
       
       // Should still be responsive
       const start = Date.now()
@@ -417,46 +417,53 @@ test.describe('Color Awesome E2E Tests', () => {
 
   test.describe('Error Handling', () => {
     test('should handle invalid image uploads gracefully', async ({ page }) => {
-      await page.click('nav button[data-view="image-picker"]')
-      
-      // Try to upload invalid file
-      const fileInput = page.locator('input[type="file"]')
-      await fileInput.setInputFiles('./tests/fixtures/invalid-file.txt')
-      
-      // Should show error message
-      await expect(page.locator('.error-toast')).toContainText('Invalid file type')
+      await openView(page, 'image-picker')
+      const error = page.locator('.toast-item', { hasText: 'could not be read as an image' })
+
+      // A damaged file picked in the file dialog
+      await page.setInputFiles('#image-input', {
+        name: 'damaged.jpg',
+        mimeType: 'image/jpeg',
+        buffer: Buffer.from('this is not a picture')
+      })
+      await expect(error).toBeVisible()
+      await expect(page.locator('#canvas-container')).toBeHidden()
+
+      // A text file dropped on the upload area
+      await expect(error).toHaveCount(0)
+      const dataTransfer = await page.evaluateHandle(() => {
+        const transfer = new DataTransfer()
+        transfer.items.add(new File(['notes'], 'notes.txt', { type: 'text/plain' }))
+        return transfer
+      })
+      await page.dispatchEvent('#upload-area', 'drop', { dataTransfer })
+      await expect(error).toBeVisible()
     })
 
-    test('should handle network errors', async ({ page }) => {
-      // Simulate offline
-      await page.context().setOffline(true)
-      
-      // Try to perform action that might require network
-      await page.click('.share-color-btn')
-      
-      // Should show appropriate error
-      await expect(page.locator('.error-toast')).toContainText('Network error')
-      
-      // Go back online
-      await page.context().setOffline(false)
+    test('should report an image URL that cannot be loaded', async ({ page }) => {
+      const messages = []
+      page.on('dialog', (dialog) => {
+        messages.push(dialog.message())
+        dialog.accept()
+      })
+      await openView(page, 'image-picker')
+      await page.fill('#url-input', 'https://images.example.test/photo.png')
+      await page.click('#load-url')
+
+      await expect.poll(() => messages).toEqual([expect.stringContaining('Failed to load image from URL')])
+      await expect(page.locator('#load-url')).toHaveText('Load from URL')
+      await expect(page.locator('#load-url')).toBeEnabled()
     })
   })
 
   test.describe('Data Persistence', () => {
-    test('should persist colors across sessions', async ({ page }) => {
-      // Save a color
-      await page.click('nav button[data-view="converter"]')
-      await page.fill('input[type="color"]', '#ff6b35')
-      await page.click('.save-color-btn')
-      await page.fill('.color-name-input', 'Orange')
-      await page.click('.confirm-save-btn')
-      
-      // Reload page
-      await page.reload()
-      
-      // Verify color is still there
-      await page.click('nav button[data-view="collection"]')
-      await expect(page.locator('.color-item')).toContainText('Orange')
+    test('should persist colors across sessions', async ({ page, context }) => {
+      await saveWithDetails(page, '#ff6b35', 'Orange')
+
+      const later = await context.newPage()
+      await page.close()
+      await later.goto('/collection')
+      await expect(later.locator('.color-item')).toContainText('Orange')
     })
 
     test('should handle data migration', async ({ page }) => {
@@ -469,7 +476,7 @@ test.describe('Color Awesome E2E Tests', () => {
       })
       
       await page.reload()
-      await page.click('nav button[data-view="collection"]')
+      await openView(page, 'collection')
       
       // Should still display colors (after migration)
       await expect(page.locator('.color-item')).toContainText('Red')

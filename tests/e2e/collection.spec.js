@@ -20,6 +20,9 @@ async function openCollection(page, colors = COLORS) {
   await expect(page.locator('.color-item')).toHaveCount(colors.length)
 }
 
+// Phones show the bottom navigation instead of the top one, so click whichever is visible
+const openView = (page, view) => page.locator(`[data-view="${view}"]:visible`).and(page.getByRole('button')).click()
+
 test('a color can be saved, named and found again', async ({ page }) => {
   await page.goto('/convert')
   await page.locator('#hex-input').fill('#ff6b35')
@@ -31,7 +34,7 @@ test('a color can be saved, named and found again', async ({ page }) => {
   await expect(page.locator('#edit-dialog')).toHaveCount(0)
   await expect(page.locator('#save-color')).toContainText('Saved')
 
-  await page.locator('nav [data-view="collection"]').first().click()
+  await openView(page, 'collection')
   await page.locator('#search-input').fill('sunset')
   await expect(page.locator('.color-item')).toHaveCount(1)
   await page.reload()
@@ -65,8 +68,8 @@ test('deleting can be undone, also from another view', async ({ page }) => {
   await openCollection(page)
   await page.locator('.delete-color-btn').nth(1).click()
   await expect(page.locator('.color-item')).toHaveCount(2)
-  await page.locator('nav [data-view="converter"]').first().click()
-  await page.locator('nav [data-view="collection"]').first().click()
+  await openView(page, 'converter')
+  await openView(page, 'collection')
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => shownColors(page)).toEqual(['#ff0000', '#00ff00', '#0000ff'])
 })

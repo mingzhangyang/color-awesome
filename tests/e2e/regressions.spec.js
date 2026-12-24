@@ -134,7 +134,7 @@ test('command palette works from the keyboard every time it opens', async ({ pag
     await page.keyboard.type(query)
     await page.keyboard.press('Enter')
     await expect(page.locator('.view-content')).toHaveAttribute('data-view', view)
-    await page.locator('h1').click()
+    await page.evaluate(() => document.activeElement?.blur())
   }
 })
 
