@@ -5,6 +5,7 @@
  */
 
 import { test, expect } from '@playwright/test'
+import { openView, stopAnimations } from './helpers.js'
 
 const COLORS = [['#ff0000', 'Tomato'], ['#00ff00', ''], ['#0000ff', 'Ocean']].map(([hex, name], index) => {
   const savedAt = new Date(Date.UTC(2026, 0, 10 - index)).toISOString()
@@ -20,8 +21,7 @@ async function openCollection(page, colors = COLORS) {
   await expect(page.locator('.color-item')).toHaveCount(colors.length)
 }
 
-// Phones show the bottom navigation instead of the top one, so click whichever is visible
-const openView = (page, view) => page.locator(`[data-view="${view}"]:visible`).and(page.getByRole('button')).click()
+test.beforeEach(({ context }) => stopAnimations(context))
 
 test('a color can be saved, named and found again', async ({ page }) => {
   await page.goto('/convert')
@@ -55,8 +55,6 @@ test('a saved color opens in the converter, and Back returns to the collection',
 test('colors can be dragged into a lasting order', async ({ page }) => {
   await openCollection(page)
   await page.locator('#toggle-drag-mode').click()
-  // The page scrolls smoothly; a drag that starts while it still moves misses its target
-  await page.locator('#colors-grid').evaluate((grid) => grid.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await page.locator('.color-item').first().dragTo(page.locator('.color-item').nth(2))
   await expect.poll(() => shownColors(page)).toEqual(['#00ff00', '#0000ff', '#ff0000'])
 

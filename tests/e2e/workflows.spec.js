@@ -4,6 +4,7 @@
  */
 
 import { test, expect } from '@playwright/test'
+import { openView, stopAnimations } from './helpers.js'
 
 // A 400x200 picture, blue on the left and red on the right, which the picker
 // shows enlarged to 800x400. Both colors are multiples of 16, so dominant color
@@ -31,9 +32,6 @@ async function uploadImage(page) {
   await expect(page.locator('#image-canvas')).toBeVisible()
 }
 
-// Phones show the bottom navigation instead of the top one, so click whichever is visible
-const openView = (page, view) => page.locator(`[data-view="${view}"]:visible`).and(page.getByRole('button')).click()
-
 const shownView = (page, view) => page.locator(`.view-content[data-view="${view}"]`)
 
 // Saves the converter's current color, then names and tags it from the toast
@@ -49,6 +47,7 @@ async function saveWithDetails(page, hex, name, tags = '') {
 
 test.describe('Color Awesome E2E Tests', () => {
   test.beforeEach(async ({ page, context }) => {
+    await stopAnimations(context)
     // Ads, fonts and analytics are not under test and would make runs depend on the internet
     await context.route((url) => url.hostname !== 'localhost', (route) => route.abort())
     await page.goto('/')
@@ -94,12 +93,14 @@ test.describe('Color Awesome E2E Tests', () => {
     })
 
     test('should copy color to clipboard', async ({ page }) => {
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
       await page.fill('#hex-input', '#ff6b35')
       await page.click('#copy-hex')
-
       await expect(page.locator('.toast-item')).toContainText('HEX copied')
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('#ff6b35')
+
+      // Every browser lets a user paste; only Chromium lets a test read the clipboard
+      await openView(page, 'image-picker')
+      await page.locator('#url-input').press('ControlOrMeta+v')
+      await expect(page.locator('#url-input')).toHaveValue('#ff6b35')
     })
   })
 
@@ -321,8 +322,9 @@ test.describe('Color Awesome E2E Tests', () => {
         const button = buttons.nth(i)
         const box = await button.boundingBox()
         if (box) {
-          expect(box.height).toBeGreaterThanOrEqual(44)
-          expect(box.width).toBeGreaterThanOrEqual(44)
+          // Firefox can report a 44px box as 43.99999
+          expect(box.height).toBeGreaterThanOrEqual(43.99)
+          expect(box.width).toBeGreaterThanOrEqual(43.99)
         }
       }
     })
