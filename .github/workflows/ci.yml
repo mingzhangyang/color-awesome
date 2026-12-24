@@ -33,7 +33,7 @@ jobs:
   e2e:
     name: Browser tests
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04 # Playwright 1.58 does not support the 26.04 image behind ubuntu-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       BROWSER: none # keeps the dev server from opening a browser
@@ -45,8 +45,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      # workflows.spec.js is left out: many of its tests look for elements the app does not have
-      - run: npx playwright test collection.spec.js regressions.spec.js --project=chromium
+      - run: npx playwright test --project=chromium
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
