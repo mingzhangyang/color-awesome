@@ -79,6 +79,8 @@ npm run worker:deploy
 - Lint: `npm run lint` (`npm run lint:fix` applies safe fixes)
 - Types: `npm run type-check` (checks the JavaScript sources through JSDoc)
 
+GitHub Actions runs lint, type-check, unit/integration tests, the build and the Chromium browser tests on every push (`.github/workflows/ci.yml`).
+
 ## Keyboard Shortcuts
 
 See the full list in `USER_GUIDE.md` (Ctrl+/ in app shows a shortcuts help modal).
