@@ -435,8 +435,15 @@ export class ColorConverter {
     const contrastColor = getElement('contrast-color')
     if (contrastColor) {
       contrastColor.addEventListener('input', () => {
+        contrastColor.classList.toggle('border-red-500', !this.normalizeHex(contrastColor.value))
         this.updateAccessibilityInfo()
         this.emitShareState()
+      })
+
+      // Once editing is finished, show the color that is actually being compared.
+      contrastColor.addEventListener('change', () => {
+        contrastColor.value = this.contrastColor
+        contrastColor.classList.remove('border-red-500')
       })
     }
   }
@@ -449,10 +456,7 @@ export class ColorConverter {
   }
 
   updateColorValues() {
-    // Only validate for complete hex values (6 or 3 characters after #)
-    const isCompleteHex = /^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/.test(this.currentColor)
-    
-    if (!isCompleteHex) {
+    if (!this.isCompleteHex(this.currentColor)) {
       // Still update accessibility info for validation display
       this.updateAccessibilityInfo()
       return
@@ -618,11 +622,17 @@ export class ColorConverter {
   }
 
   saveColor() {
+    if (!this.isCompleteHex(this.currentColor)) {
+      this.showToast('Enter a valid HEX color first', 'error')
+      return
+    }
+
     const colors = this.parseStoredArray('savedColors')
-    const rgb = this.hexToRgb(this.currentColor)
+    const hex = this.normalizeHex(this.currentColor)
+    const rgb = this.hexToRgb(hex)
     
     // Check if color already exists
-    const existingColor = colors.find(c => c.hex.toLowerCase() === this.currentColor.toLowerCase())
+    const existingColor = colors.find(c => this.normalizeHex(c.hex) === hex)
     if (existingColor) {
       existingColor.lastUsed = new Date().toISOString()
       existingColor.usageCount = (existingColor.usageCount || 0) + 1
@@ -632,7 +642,7 @@ export class ColorConverter {
     }
     
     const colorData = {
-      hex: this.currentColor,
+      hex,
       r: rgb.r,
       g: rgb.g,
       b: rgb.b,
@@ -655,12 +665,10 @@ export class ColorConverter {
     // Update validation info
     this.updateColorValidation()
     
-    // Update contrast info
+    // Update contrast info. This runs on every keystroke, so keep the last valid
+    // color while the field is incomplete and never write back to the field here.
     const contrastColorInput = this.getElement('contrast-color')
-    const contrastColor = this.normalizeHex(contrastColorInput?.value || '') || '#ffffff'
-    if (contrastColorInput && contrastColorInput.value !== contrastColor) {
-      contrastColorInput.value = contrastColor
-    }
+    const contrastColor = this.normalizeHex(contrastColorInput?.value) || this.contrastColor
     this.contrastColor = contrastColor
     const contrastPreview = this.getElement('contrast-preview')
     contrastPreview.style.backgroundColor = contrastColor
@@ -709,6 +717,10 @@ export class ColorConverter {
     if (!element) return
     element.classList.toggle('text-emerald-600', isPositive)
     element.classList.toggle('text-rose-600', !isPositive)
+  }
+
+  isCompleteHex(hex) {
+    return /^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/.test(hex)
   }
 
   isValidHex(hex) {
@@ -778,6 +790,8 @@ export class ColorConverter {
   }
 
   updateHarmonyColors() {
+    if (!this.isCompleteHex(this.currentColor)) return
+
     const harmonyType = this.getElement('harmony-type').value
     const rgb = this.hexToRgb(this.currentColor)
     const hsl = this.rgbToHsl(rgb.r, rgb.g, rgb.b)
@@ -870,6 +884,11 @@ export class ColorConverter {
   }
 
   saveHarmonyPalette() {
+    if (!this.isCompleteHex(this.currentColor)) {
+      this.showToast('Enter a valid HEX color first', 'error')
+      return
+    }
+
     const harmonyType = this.getElement('harmony-type').value
     const rgb = this.hexToRgb(this.currentColor)
     const hsl = this.rgbToHsl(rgb.r, rgb.g, rgb.b)
@@ -930,7 +949,7 @@ export class ColorConverter {
 
   buildShareUrl() {
     const normalizedCurrent = this.normalizeHex(this.currentColor) || '#3b82f6'
-    const normalizedContrast = this.normalizeHex(this.getElement('contrast-color')?.value || this.contrastColor) || '#ffffff'
+    const normalizedContrast = this.contrastColor
     const params = new URLSearchParams()
 
     if (normalizedCurrent !== '#3b82f6') {
@@ -956,7 +975,7 @@ export class ColorConverter {
     if (!this.onStateChange) return
 
     const hex = this.normalizeHex(this.currentColor)
-    const contrast = this.normalizeHex(this.getElement('contrast-color')?.value || this.contrastColor) || '#ffffff'
+    const contrast = this.contrastColor
     if (!hex) return
 
     this.onStateChange({
@@ -1201,9 +1220,11 @@ export class ColorConverter {
     }
   }
 
-  showToast(message) {
+  showToast(message, type = 'success') {
     const toast = document.createElement('div')
-    toast.className = 'toast-item fixed bottom-4 right-4 bg-green-500 text-white px-4 py-2 rounded-lg shadow-lg z-50 animate-slide-up'
+    toast.className = `toast-item fixed bottom-4 right-4 text-white px-4 py-2 rounded-lg shadow-lg z-50 animate-slide-up ${
+      type === 'error' ? 'bg-red-500' : 'bg-green-500'
+    }`
     toast.textContent = message
     
     document.body.appendChild(toast)

@@ -326,12 +326,13 @@ export class ImageColorPicker {
     canvas?.addEventListener('mousemove', (e) => {
       if (!this.ctx || !this.imageData) return
       
+      // The rect already includes the zoom transform, so do not divide by zoomLevel.
       const rect = canvas.getBoundingClientRect()
       const scaleX = canvas.width / rect.width
       const scaleY = canvas.height / rect.height
       
-      const x = Math.floor((e.clientX - rect.left) * scaleX / this.zoomLevel)
-      const y = Math.floor((e.clientY - rect.top) * scaleY / this.zoomLevel)
+      const x = Math.floor((e.clientX - rect.left) * scaleX)
+      const y = Math.floor((e.clientY - rect.top) * scaleY)
       
       if (x >= 0 && x < canvas.width && y >= 0 && y < canvas.height) {
         const pixelData = this.getPixelColor(x, y)
@@ -448,11 +449,12 @@ export class ImageColorPicker {
   pickColorFromCanvas(event) {
     if (!this.imageData) return
 
+    // The rect already includes the zoom transform, so do not divide by zoomLevel.
     const rect = this.canvas.getBoundingClientRect()
     const scaleX = this.canvas.width / rect.width
     const scaleY = this.canvas.height / rect.height
-    const x = Math.floor((event.clientX - rect.left) * scaleX / (this.zoomLevel || 1))
-    const y = Math.floor((event.clientY - rect.top) * scaleY / (this.zoomLevel || 1))
+    const x = Math.floor((event.clientX - rect.left) * scaleX)
+    const y = Math.floor((event.clientY - rect.top) * scaleY)
 
     if (x < 0 || x >= this.imageData.width || y < 0 || y >= this.imageData.height) {
       return

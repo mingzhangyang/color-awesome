@@ -154,7 +154,7 @@ export class ColorCollection {
                 </button>
                 <select id="tag-filter" class="input-field w-auto">
                   <option value="">Filter by tag...</option>
-                  ${this.getAllTags().map(tag => `<option value="${tag}">${tag}</option>`).join('')}
+                  ${this.getAllTags().map(tag => `<option value="${this.escapeHtml(tag)}">${this.escapeHtml(tag)}</option>`).join('')}
                 </select>
               </div>
               
@@ -515,47 +515,47 @@ export class ColorCollection {
     container.innerHTML = `
       <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-4" id="colors-grid">
         ${colorsToRender.map(color => `
-          <div class="color-item group relative ${this.isDragMode ? 'draggable cursor-move' : ''}" 
-               data-color="${color.hex}" 
-               data-id="${color.id}"
+          <div class="color-item relative ${this.isDragMode ? 'draggable cursor-move' : ''}" 
+               data-color="${this.escapeHtml(color.hex)}" 
+               data-id="${this.escapeHtml(color.id)}"
                ${this.isDragMode ? 'draggable="true"' : ''}>
             
             <!-- Favorite Star -->
             <button class="absolute top-1 right-1 w-6 h-6 rounded-full bg-white bg-opacity-80 flex items-center justify-center text-xs z-10 hover:bg-opacity-100 transition-all ${color.isFavorite ? 'text-yellow-500' : 'text-gray-400'} toggle-favorite-btn"
-                    data-id="${color.id}" title="${color.isFavorite ? 'Remove from favorites' : 'Add to favorites'}">
+                    data-id="${this.escapeHtml(color.id)}" title="${color.isFavorite ? 'Remove from favorites' : 'Add to favorites'}">
               ${color.isFavorite ? '⭐' : '☆'}
             </button>
             
-            <!-- Color Square -->
-             <button class="aspect-square w-full rounded-lg border-2 border-gray-200 cursor-pointer hover:border-gray-400 transition-all hover:scale-105 color-swatch-btn"
-                 style="background-color: ${color.hex}"
-                 data-hex="${color.hex}"
-                 title="Click to copy ${color.hex}">
+            <!-- Color Square (inert while organizing: Firefox cannot start a drag from a button) -->
+             <button class="aspect-square w-full rounded-lg border-2 border-gray-200 cursor-pointer hover:border-gray-400 transition-all hover:scale-105 color-swatch-btn ${this.isDragMode ? 'pointer-events-none' : ''}"
+                 style="background-color: ${this.escapeHtml(color.hex)}"
+                 data-hex="${this.escapeHtml(color.hex)}"
+                 title="Click to copy ${this.escapeHtml(color.hex)}">
              </button>
             
             <!-- Color Info -->
-            <div class="text-xs text-center mt-1 font-mono">${color.hex}</div>
+            <div class="text-xs text-center mt-1 font-mono">${this.escapeHtml(color.hex)}</div>
             <div class="text-xs text-center text-gray-500">${new Date(color.createdAt || color.timestamp).toLocaleDateString()}</div>
             
             <!-- Tags -->
             ${color.tags && color.tags.length > 0 ? `
               <div class="flex flex-wrap gap-1 mt-1 justify-center">
                 ${color.tags.slice(0, 2).map(tag => `
-                  <span class="inline-block bg-gray-100 text-gray-600 text-xs px-1 py-0.5 rounded">${tag}</span>
+                  <span class="inline-block bg-gray-100 text-gray-600 text-xs px-1 py-0.5 rounded">${this.escapeHtml(tag)}</span>
                 `).join('')}
                 ${color.tags.length > 2 ? `<span class="text-xs text-gray-400">+${color.tags.length - 2}</span>` : ''}
               </div>
             ` : ''}
             
-            <!-- Actions Overlay -->
-            <div class="absolute inset-0 bg-black bg-opacity-50 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2">
-               <button class="w-8 h-8 bg-white rounded-full flex items-center justify-center text-sm hover:bg-gray-100 copy-color-btn" data-hex="${color.hex}" title="Copy">
+            <!-- Actions: kept below the swatch so they never cover it -->
+            <div class="grid grid-cols-3 gap-1 mt-1">
+              <button class="h-8 rounded flex items-center justify-center text-sm hover:bg-gray-100 copy-color-btn" data-hex="${this.escapeHtml(color.hex)}" title="Copy" aria-label="Copy ${this.escapeHtml(color.hex)}">
                 📋
               </button>
-               <button class="w-8 h-8 bg-white rounded-full flex items-center justify-center text-sm hover:bg-gray-100 edit-tags-btn" data-id="${color.id}" title="Edit Tags">
+              <button class="h-8 rounded flex items-center justify-center text-sm hover:bg-gray-100 edit-tags-btn" data-id="${this.escapeHtml(color.id)}" title="Edit Tags" aria-label="Edit tags for ${this.escapeHtml(color.hex)}">
                 🏷️
               </button>
-               <button class="w-8 h-8 bg-white rounded-full flex items-center justify-center text-sm hover:bg-gray-100 delete-color-btn" data-id="${color.id}" title="Delete">
+              <button class="h-8 rounded flex items-center justify-center text-sm hover:bg-gray-100 delete-color-btn" data-id="${this.escapeHtml(color.id)}" title="Delete" aria-label="Delete ${this.escapeHtml(color.hex)}">
                 🗑️
               </button>
             </div>
@@ -574,20 +574,20 @@ export class ColorCollection {
     container.innerHTML = `
       <div class="space-y-6" id="palettes-grid">
         ${palettes.map(palette => `
-          <div class="card palette-item" data-id="${palette.id}">
+          <div class="card palette-item" data-id="${this.escapeHtml(palette.id)}">
             <div class="flex justify-between items-start mb-4">
               <div>
-                <h3 class="font-semibold text-lg">${palette.name}</h3>
+                <h3 class="font-semibold text-lg">${this.escapeHtml(palette.name)}</h3>
                 <p class="text-sm text-gray-600">${palette.colors.length} colors • ${new Date(palette.timestamp).toLocaleDateString()}</p>
               </div>
               <div class="flex space-x-2">
-                <button class="text-gray-400 hover:text-primary-600 share-palette-btn" data-id="${palette.id}" title="Share palette link">
+                <button class="text-gray-400 hover:text-primary-600 share-palette-btn" data-id="${this.escapeHtml(palette.id)}" title="Share palette link">
                   🔗
                 </button>
-                <button class="text-gray-400 hover:text-gray-600 copy-palette-btn" data-id="${palette.id}" title="Copy all colors">
+                <button class="text-gray-400 hover:text-gray-600 copy-palette-btn" data-id="${this.escapeHtml(palette.id)}" title="Copy all colors">
                   📋
                 </button>
-                <button class="text-gray-400 hover:text-red-600 delete-palette-btn" data-id="${palette.id}" title="Delete palette">
+                <button class="text-gray-400 hover:text-red-600 delete-palette-btn" data-id="${this.escapeHtml(palette.id)}" title="Delete palette">
                   🗑️
                 </button>
               </div>
@@ -596,9 +596,9 @@ export class ColorCollection {
             <div class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2">
               ${palette.colors.map(color => `
                 <button class="aspect-square rounded border-2 border-gray-200 cursor-pointer hover:border-gray-400 transition-colors palette-color-tile"
-                     style="background-color: ${color.hex}"
-                     title="${color.hex}"
-                     data-hex="${color.hex}">
+                     style="background-color: ${this.escapeHtml(color.hex)}"
+                     title="${this.escapeHtml(color.hex)}"
+                     data-hex="${this.escapeHtml(color.hex)}">
                 </button>
               `).join('')}
             </div>

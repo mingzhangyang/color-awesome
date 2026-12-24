@@ -7,6 +7,7 @@
  *    fall back to /index.html.
  * 3) Apply response headers without turning header decoration problems into 500s.
  */
+const STATIC_FILE_PATH_RE = /^\/assets\/|\.(js|mjs|css|map|json|png|jpe?g|gif|svg|webp|avif|ico|woff2?|xml|txt|webmanifest)$/i
 const IMMUTABLE_ASSET_PATH_RE = /^\/assets\/.+-[A-Za-z0-9_-]{8,}\.(js|css|png|jpg|jpeg|svg|webp|avif|woff2?)$/
 
 function hasAssetsBinding(env) {
@@ -21,7 +22,29 @@ function applySecurityHeaders(headers) {
     headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload')
 }
 
-function getCacheControl(pathname) {
+function isHtmlResponse(response) {
+    return (response.headers.get('Content-Type') || '').includes('text/html')
+}
+
+/**
+ * With not_found_handling = "single-page-application" the assets binding answers a
+ * missing file with index.html and status 200. For static files that must be a 404:
+ * otherwise browsers cache the HTML page as if it were the script or stylesheet.
+ */
+function isMissingStaticFile(pathname, response) {
+    if (!STATIC_FILE_PATH_RE.test(pathname)) return false
+    return response.status === 404 || isHtmlResponse(response)
+}
+
+function getCacheControl(pathname, response) {
+    if (response.status >= 400) {
+        return 'no-store'
+    }
+
+    if (isHtmlResponse(response)) {
+        return 'public, max-age=0, must-revalidate'
+    }
+
     if (IMMUTABLE_ASSET_PATH_RE.test(pathname)) {
         return 'public, max-age=31536000, immutable'
     }
@@ -69,7 +92,7 @@ function withResponseHeaders(response, pathname, method) {
     applySecurityHeaders(headers)
 
     if (method === 'GET' || method === 'HEAD') {
-        headers.set('Cache-Control', getCacheControl(pathname))
+        headers.set('Cache-Control', getCacheControl(pathname, response))
     }
 
     try {
@@ -89,13 +112,17 @@ function withResponseHeaders(response, pathname, method) {
     }
 }
 
-function createInternalErrorResponse() {
+function createPlainTextResponse(message, status) {
     const headers = new Headers({
         'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'no-store'
     })
     applySecurityHeaders(headers)
-    return new Response('Internal Server Error', { status: 500, headers })
+    return new Response(message, { status, headers })
+}
+
+function createInternalErrorResponse() {
+    return createPlainTextResponse('Internal Server Error', 500)
 }
 
 export default {
@@ -108,6 +135,10 @@ export default {
 
         try {
             let response = await env.ASSETS.fetch(request)
+
+            if (isMissingStaticFile(url.pathname, response)) {
+                return createPlainTextResponse('Not Found', 404)
+            }
 
             if (shouldServeSpaFallback(request, response)) {
                 response = await fetchSpaFallback(request, env)
@@ -124,7 +155,8 @@ export default {
 
             // Last attempt: fetch root index for HTML navigation
             try {
-                if (request.method === 'GET' || request.method === 'HEAD') {
+                const isNavigation = !STATIC_FILE_PATH_RE.test(url.pathname)
+                if (isNavigation && (request.method === 'GET' || request.method === 'HEAD')) {
                     const rootUrl = new URL('/', url.origin)
                     const rootRequest = new Request(rootUrl.toString(), { method: request.method })
                     const rootResponse = await env.ASSETS.fetch(rootRequest)
