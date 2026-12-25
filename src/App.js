@@ -204,22 +204,24 @@ export class App {
 
     // Add focus indicators
     document.addEventListener('focusin', (e) => {
-      if (e.target.matches('button, input, select, textarea, [tabindex]')) {
-        e.target.classList.add('focus-ring')
+      const target = /** @type {Element} */ (e.target)
+      if (target.matches('button, input, select, textarea, [tabindex]')) {
+        target.classList.add('focus-ring')
       }
     })
 
     document.addEventListener('focusout', (e) => {
-      e.target.classList.remove('focus-ring')
+      const target = /** @type {Element} */ (e.target)
+      target.classList.remove('focus-ring')
     })
   }
 
   handleTabNavigation(e) {
     const modal = document.querySelector('.modal:not(.hidden), [role="dialog"]:not(.hidden)')
     if (modal) {
-      const focusableElements = modal.querySelectorAll(
+      const focusableElements = /** @type {NodeListOf<HTMLElement>} */ (modal.querySelectorAll(
         'button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      )
+      ))
       const firstElement = focusableElements[0]
       const lastElement = focusableElements[focusableElements.length - 1]
 
@@ -364,7 +366,8 @@ export class App {
       }
       case 'collection': {
         const collection = new ColorCollection({
-          sharedPalette: this.initialCollectionState.sharedPalette || null
+          sharedPalette: this.initialCollectionState.sharedPalette || null,
+          onOpenColor: (hex) => this.openInConverter(hex)
         })
         collection.render(newContent)
         break
@@ -429,7 +432,9 @@ export class App {
 
     this.previousView = this.currentView
     this.currentView = view
+    this.isSwitchingView = true
     this.renderCurrentView()
+    this.isSwitchingView = false
 
     if (this.mobileNavigation) {
       this.mobileNavigation.updateActiveView(view)
@@ -452,6 +457,11 @@ export class App {
     this.updateSeoMetadata(view)
   }
 
+  openInConverter(hex) {
+    this.initialConverterState.hex = hex
+    this.switchView('converter')
+  }
+
   handleConverterStateChange(state) {
     if (!state) return
 
@@ -459,12 +469,16 @@ export class App {
       ...this.converterShareState,
       ...state
     }
+    // Come back to the same color after visiting another view
+    this.initialConverterState.hex = state.hex
+    this.initialConverterState.contrast = state.contrast
 
     if (state.sharePath) {
       this.converterLandingPath = state.sharePath
     }
 
-    if (this.currentView !== 'converter') return
+    // While switching views, switchView adds the history entry itself
+    if (this.currentView !== 'converter' || this.isSwitchingView) return
 
     const targetUrl = this.buildConverterUrl(this.converterShareState)
     const currentUrl = `${window.location.pathname}${window.location.search}`
@@ -631,7 +645,7 @@ export class App {
     if ('performance' in window) {
       window.addEventListener('load', () => {
         setTimeout(() => {
-          const navigation = performance.getEntriesByType('navigation')[0]
+          const navigation = /** @type {PerformanceNavigationTiming} */ (performance.getEntriesByType('navigation')[0])
           if (navigation) {
             console.log(`Page load time: ${navigation.loadEventEnd - navigation.loadEventStart}ms`)
           }

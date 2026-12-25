@@ -1,3 +1,7 @@
+import { colorStore, watchSaved } from '../utils/colorStore.js'
+import { showToast } from '../utils/toast.js'
+import { handleSaveButtonClick, renderSaveButton, savePalette, updateSaveButtons } from './saveActions.js'
+
 export class ImageColorPicker {
   constructor() {
     this.canvas = null
@@ -183,6 +187,7 @@ export class ImageColorPicker {
     `
 
     this.setupEventListeners()
+    watchSaved(container, () => updateSaveButtons(container))
   }
 
   setupEventListeners() {
@@ -235,8 +240,11 @@ export class ImageColorPicker {
       uploadArea.classList.remove('border-primary-300', 'bg-primary-50')
       
       const file = e.dataTransfer.files[0]
-      if (file && file.type.startsWith('image/')) {
+      if (!file) return
+      if (file.type.startsWith('image/')) {
         this.loadImage(file)
+      } else {
+        this.reportUnreadableFile()
       }
     })
 
@@ -245,7 +253,7 @@ export class ImageColorPicker {
       if (e.target && e.target.id === 'image-canvas') {
         try {
           this.pickColorFromCanvas(e)
-        } catch (err) {
+        } catch {
           alert('Unable to read image pixels (CORS). Please download and upload the image instead.')
         }
       }
@@ -259,6 +267,8 @@ export class ImageColorPicker {
     this.getElement('clear-colors')?.addEventListener('click', () => {
       this.clearExtractedColors()
     })
+
+    this.getElement('color-grid')?.addEventListener('click', handleSaveButtonClick)
 
     this.getElement('save-palette')?.addEventListener('click', () => {
       this.savePalette()
@@ -326,12 +336,13 @@ export class ImageColorPicker {
     canvas?.addEventListener('mousemove', (e) => {
       if (!this.ctx || !this.imageData) return
       
+      // The rect already includes the zoom transform, so do not divide by zoomLevel.
       const rect = canvas.getBoundingClientRect()
       const scaleX = canvas.width / rect.width
       const scaleY = canvas.height / rect.height
       
-      const x = Math.floor((e.clientX - rect.left) * scaleX / this.zoomLevel)
-      const y = Math.floor((e.clientY - rect.top) * scaleY / this.zoomLevel)
+      const x = Math.floor((e.clientX - rect.left) * scaleX)
+      const y = Math.floor((e.clientY - rect.top) * scaleY)
       
       if (x >= 0 && x < canvas.width && y >= 0 && y < canvas.height) {
         const pixelData = this.getPixelColor(x, y)
@@ -365,11 +376,19 @@ export class ImageColorPicker {
       img.onload = () => {
         this.displayImage(img)
       }
+      img.onerror = () => this.reportUnreadableFile()
       
-      img.src = e.target.result
+      img.src = /** @type {string} */ (e.target.result)
     }
     
     reader.readAsDataURL(file)
+  }
+
+  reportUnreadableFile() {
+    showToast('That file could not be read as an image', { type: 'error' })
+    // Lets the same file be chosen again, for example after it has been repaired
+    const input = this.getElement('image-input')
+    if (input) input.value = ''
   }
 
   loadImageFromUrl(url) {
@@ -423,7 +442,9 @@ export class ImageColorPicker {
     canvas.width = displayWidth
     canvas.height = displayHeight
 
-    // Draw image
+    // Draw image. Small images are enlarged without smoothing, which would blend
+    // neighbouring pixels into colors that are not in the picture.
+    ctx.imageSmoothingEnabled = ratio < 1
     ctx.drawImage(img, 0, 0, displayWidth, displayHeight)
 
     // Store image data for color picking
@@ -448,11 +469,12 @@ export class ImageColorPicker {
   pickColorFromCanvas(event) {
     if (!this.imageData) return
 
+    // The rect already includes the zoom transform, so do not divide by zoomLevel.
     const rect = this.canvas.getBoundingClientRect()
     const scaleX = this.canvas.width / rect.width
     const scaleY = this.canvas.height / rect.height
-    const x = Math.floor((event.clientX - rect.left) * scaleX / (this.zoomLevel || 1))
-    const y = Math.floor((event.clientY - rect.top) * scaleY / (this.zoomLevel || 1))
+    const x = Math.floor((event.clientX - rect.left) * scaleX)
+    const y = Math.floor((event.clientY - rect.top) * scaleY)
 
     if (x < 0 || x >= this.imageData.width || y < 0 || y >= this.imageData.height) {
       return
@@ -513,6 +535,7 @@ export class ImageColorPicker {
     if (this.extractedColors.length > 0) {
       extractedSection.classList.remove('hidden')
       
+      const savedHexes = colorStore.savedHexes()
       colorGrid.innerHTML = this.extractedColors.map(color => `
         <div class="group relative">
           <button class="aspect-square w-full rounded border-2 border-gray-200 cursor-pointer hover:border-gray-400 transition-colors extracted-color-tile"
@@ -520,7 +543,7 @@ export class ImageColorPicker {
                   title="Click to copy ${color.hex}"
                   data-hex="${color.hex}">
           </button>
-          <div class="text-xs text-center mt-1 font-mono">${color.hex}</div>
+          <div class="flex flex-wrap items-center justify-center gap-x-1.5 text-xs mt-1 font-mono">${color.hex}${renderSaveButton(color.hex, savedHexes)}</div>
           
           <!-- Remove button -->
           <button class="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity remove-color-btn"
@@ -578,19 +601,7 @@ export class ImageColorPicker {
       return
     }
 
-    // TODO: Integrate with ColorCollection storage
-    const palettes = JSON.parse(localStorage.getItem('savedPalettes') || '[]')
-    const paletteData = {
-      name: `Palette ${new Date().toLocaleDateString()}`,
-      colors: this.extractedColors,
-      timestamp: new Date().toISOString(),
-      id: Date.now()
-    }
-    
-    palettes.push(paletteData)
-    localStorage.setItem('savedPalettes', JSON.stringify(palettes))
-    
-    alert('Palette saved successfully!')
+    savePalette(`Palette ${new Date().toLocaleDateString()}`, this.extractedColors.map((color) => color.hex))
   }
 
   async extractDominantColors() {
@@ -797,7 +808,7 @@ export class ImageColorPicker {
       
       // Categorize hue
       const hue = hsl.h
-      let hueCategory = ''
+      let hueCategory
       if (hue >= 0 && hue < 60) hueCategory = 'Red-Orange'
       else if (hue >= 60 && hue < 120) hueCategory = 'Yellow-Green'
       else if (hue >= 120 && hue < 180) hueCategory = 'Green-Cyan'
@@ -863,11 +874,11 @@ export class ImageColorPicker {
               <span class="text-gray-600 block mb-2">Hue Distribution:</span>
               <div class="space-y-1">
                 ${Array.from(analysis.hueDistribution.entries()).map(([hue, count]) => 
-                  `<div class="flex justify-between text-sm">
+    `<div class="flex justify-between text-sm">
                     <span>${hue}:</span>
                     <span>${count} color${count > 1 ? 's' : ''}</span>
                   </div>`
-                ).join('')}
+  ).join('')}
               </div>
             </div>
           </div>
@@ -921,15 +932,7 @@ export class ImageColorPicker {
   }
 
   showToast(message) {
-    const toast = document.createElement('div')
-    toast.className = 'fixed bottom-4 right-4 bg-green-500 text-white px-4 py-2 rounded-lg shadow-lg z-50 animate-slide-up'
-    toast.textContent = message
-    
-    document.body.appendChild(toast)
-    
-    setTimeout(() => {
-      toast.remove()
-    }, 3000)
+    showToast(message)
   }
 
   updateZoom() {

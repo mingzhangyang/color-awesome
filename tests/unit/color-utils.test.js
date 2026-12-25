@@ -3,7 +3,7 @@
  * Tests all color format conversions and utility functions
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 
 // Mock color conversion functions for testing
 const ColorUtils = {

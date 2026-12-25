@@ -1,3 +1,47 @@
+import {
+  colorFamily, colorStore, createId, hexToHsl, hexToRgb, normalizeHex, paletteStore, savedTags, watchSaved
+} from '../utils/colorStore.js'
+import { escapeHtml } from '../utils/html.js'
+import { showToast } from '../utils/toast.js'
+import { openEditDialog } from './EditDialog.js'
+import {
+  handleSaveButtonClick, openColorEditor, openPaletteEditor, removeWithUndo, renderSaveButton
+} from './saveActions.js'
+
+const SORTS = {
+  newest: 'Newest First',
+  oldest: 'Oldest First',
+  name: 'By Name',
+  hue: 'By Hue',
+  'most-used': 'Most Used',
+  custom: 'My Order'
+}
+const SORT_KEY = 'collectionSort'
+const ORDERED_KEY = 'collectionOrdered'
+const WEEK = 7 * 24 * 60 * 60 * 1000
+
+const itemHexes = (item) => (item.hex ? [item.hex] : item.colors.map((color) => color.hex))
+const savedAt = (item) => Date.parse(item.createdAt || item.timestamp) || 0
+const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`
+
+// Position on the color wheel, with grays after all hues, from dark to light
+function hueRank(item) {
+  const hex = itemHexes(item)[0]
+  const { h, l } = hexToHsl(hex)
+  if (['black', 'gray', 'white'].includes(colorFamily(hex))) return 1000 + l
+  return (h >= 345 ? h - 360 : h) + l / 1000
+}
+
+const COMPARE = {
+  newest: (a, b) => savedAt(b) - savedAt(a),
+  oldest: (a, b) => savedAt(a) - savedAt(b),
+  // Named items first, then the rest by HEX
+  name: (a, b) => (Number(!a.name) - Number(!b.name)) || (a.name || itemHexes(a)[0] || '').localeCompare(b.name || itemHexes(b)[0] || ''),
+  hue: (a, b) => hueRank(a) - hueRank(b),
+  'most-used': (a, b) => (b.usageCount || 0) - (a.usageCount || 0),
+  custom: () => 0
+}
+
 export class ColorCollection {
   constructor(options = {}) {
     this.savedColors = []
@@ -5,16 +49,15 @@ export class ColorCollection {
     this.currentView = 'colors' // 'colors' or 'palettes'
     this.currentVersion = '1.3.0'
     this.currentFilter = 'all'
-    this.currentSort = 'newest'
-    this.favoriteColors = new Set()
-    this.colorTags = new Map()
-    this.container = null
+    this.currentSort = SORTS[localStorage.getItem(SORT_KEY)] ? localStorage.getItem(SORT_KEY) : 'newest'
     this.searchQuery = ''
     this.selectedTag = ''
-    this.selectedColorIds = new Set()
-    this.isDragMode = false
+    this.mode = null // null, 'select' or 'organize'
+    this.selectedIds = new Set()
+    this.container = null
     this.sharedPalette = options.sharedPalette || null
-    
+    this.onOpenColor = options.onOpenColor || null
+
     // Initialize data migration
     this.migrateDataIfNeeded()
   }
@@ -61,14 +104,16 @@ export class ColorCollection {
   performDataMigration(fromVersion) {
     // Migration from 1.0.0 to 1.3.0
     if (this.versionCompare(fromVersion, '1.3.0') < 0) {
+      // One shared date, so undated items keep their order
+      const now = new Date().toISOString()
       // Add missing properties to existing colors
       const colors = this.parseStoredArray('savedColors')
       const updatedColors = colors.map(color => ({
         ...color,
         tags: color.tags || [],
         isFavorite: color.isFavorite || false,
-        createdAt: color.timestamp || new Date().toISOString(),
-        lastUsed: color.lastUsed || color.timestamp || new Date().toISOString()
+        createdAt: color.createdAt || color.timestamp || now,
+        lastUsed: color.lastUsed || color.timestamp || now
       }))
       
       localStorage.setItem('savedColors', JSON.stringify(updatedColors))
@@ -79,8 +124,8 @@ export class ColorCollection {
         ...palette,
         tags: palette.tags || [],
         isFavorite: palette.isFavorite || false,
-        createdAt: palette.timestamp || new Date().toISOString(),
-        lastUsed: palette.lastUsed || palette.timestamp || new Date().toISOString()
+        createdAt: palette.createdAt || palette.timestamp || now,
+        lastUsed: palette.lastUsed || palette.timestamp || now
       }))
       
       localStorage.setItem('savedPalettes', JSON.stringify(updatedPalettes))
@@ -89,15 +134,14 @@ export class ColorCollection {
 
   render(container) {
     this.container = container
-    this.loadData()
-    
+
     container.innerHTML = `
-      <div class="space-y-8 color-collection">
+      <div class="space-y-6 color-collection">
         <!-- Hero Section -->
         <div class="text-center">
           <h2 class="text-3xl font-bold text-gray-900 mb-4">My Color Collection</h2>
           <p class="text-gray-600 max-w-2xl mx-auto">
-            Manage your saved colors and palettes. Organize, search, and export your color collections.
+            Name, tag and organize the colors you love, and turn them into palettes.
           </p>
         </div>
 
@@ -106,96 +150,78 @@ export class ColorCollection {
         <!-- View Toggle -->
         <div class="flex justify-center">
           <div class="bg-gray-100 p-1 rounded-lg flex flex-wrap justify-center gap-1">
-            <button class="view-toggle px-3 sm:px-4 py-2 rounded-md text-sm transition-colors ${this.currentView === 'colors' ? 'bg-white shadow-sm' : ''}" 
-                    data-view="colors">
-              Individual Colors (${this.savedColors.length})
-            </button>
-            <button class="view-toggle px-3 sm:px-4 py-2 rounded-md text-sm transition-colors ${this.currentView === 'palettes' ? 'bg-white shadow-sm' : ''}" 
-                    data-view="palettes">
-              Color Palettes (${this.savedPalettes.length})
-            </button>
+            <button class="view-toggle min-h-[44px] px-3 sm:px-4 py-2 rounded-md text-sm transition-colors" data-view="colors"></button>
+            <button class="view-toggle min-h-[44px] px-3 sm:px-4 py-2 rounded-md text-sm transition-colors" data-view="palettes"></button>
           </div>
         </div>
 
         <!-- Search and Actions -->
         <div class="card">
           <div class="flex flex-col gap-4">
-            <!-- Search and Filter Row -->
-            <div class="flex flex-col sm:flex-row gap-4 items-center justify-between">
-              <div class="flex-1 max-w-md">
-                <input type="text" 
-                       id="search-input" 
-                       class="input-field search-input" 
-                       placeholder="Search colors or palettes...">
-              </div>
-              <div class="flex flex-wrap justify-center gap-2 w-full sm:w-auto items-center">
-                <select id="export-format" class="input-field w-auto">
-                  <option value="json">JSON</option>
-                  <option value="gpl">GPL</option>
-                  <option value="css">CSS Variables</option>
-                </select>
-                <button class="btn-secondary flex-1 sm:flex-none" id="import-data">Import</button>
-                <button class="btn-secondary flex-1 sm:flex-none" id="export-data">Export</button>
-                <button class="btn-primary flex-1 sm:flex-none" id="clear-all">Clear All</button>
-              </div>
+            <div class="flex flex-col sm:flex-row gap-3">
+              <input type="search"
+                     id="search-input"
+                     class="input-field search-input flex-1"
+                     aria-label="Search your collection"
+                     placeholder="Search by name, tag, HEX or color, e.g. blue">
+              <form id="quick-add" class="flex gap-2">
+                <input name="hex"
+                       class="input-field font-mono min-w-0 sm:w-32"
+                       aria-label="HEX color to add"
+                       placeholder="#ff8800"
+                       maxlength="7"
+                       autocomplete="off"
+                       spellcheck="false">
+                <button type="submit" class="btn-primary shrink-0">Add Color</button>
+              </form>
             </div>
-            
-            <!-- Filter and Organization Row -->
-            <div class="flex flex-col sm:flex-row gap-4 items-center justify-between border-t pt-4">
-              <div class="flex flex-wrap gap-2">
-                <button class="filter-btn ${this.currentFilter === 'all' ? 'active' : ''}" data-filter="all">
-                  All
-                </button>
-                <button class="filter-btn ${this.currentFilter === 'favorites' ? 'active' : ''}" data-filter="favorites">
-                  Favorites
-                </button>
-                <button class="filter-btn ${this.currentFilter === 'recent' ? 'active' : ''}" data-filter="recent">
-                  Recent
-                </button>
-                <select id="tag-filter" class="input-field w-auto">
-                  <option value="">Filter by tag...</option>
-                  ${this.getAllTags().map(tag => `<option value="${tag}">${tag}</option>`).join('')}
-                </select>
-              </div>
-              
-              <div class="flex space-x-2">
-                <button class="btn-secondary ${this.isDragMode ? 'bg-primary-100 border-primary-300' : ''} organize-mode-btn" id="toggle-drag-mode">
-                  ${this.isDragMode ? 'Organizing' : 'Organize'}
-                </button>
-                <select id="sort-options" class="input-field w-auto">
-                  <option value="newest">Newest First</option>
-                  <option value="oldest">Oldest First</option>
-                  <option value="most-used">Most Used</option>
-                  <option value="alphabetical">Alphabetical</option>
-                </select>
-              </div>
+
+            <div class="flex flex-wrap gap-2">
+              <button class="filter-btn min-h-[44px] min-w-[44px]" data-filter="all">All</button>
+              <button class="filter-btn min-h-[44px] min-w-[44px]" data-filter="favorites">Favorites</button>
+              <button class="filter-btn min-h-[44px] min-w-[44px]" data-filter="recent">Recent</button>
+              <span class="basis-full sm:hidden"></span>
+              <select id="tag-filter" class="input-field min-w-0 flex-1 sm:flex-none sm:w-auto sm:max-w-[12rem]" aria-label="Filter by tag"></select>
+              <select id="sort-options" class="input-field min-w-0 flex-1 sm:flex-none sm:w-auto sm:ml-auto" aria-label="Sort by">
+                ${Object.entries(SORTS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
+              </select>
+              <span class="basis-full sm:hidden"></span>
+              <button class="btn-secondary mode-btn flex-1 sm:flex-none" id="toggle-select-mode" data-mode="select">Select</button>
+              <button class="btn-secondary mode-btn organize-mode-btn flex-1 sm:flex-none" id="toggle-drag-mode" data-mode="organize">Organize</button>
+            </div>
+
+            <div class="flex flex-wrap gap-2 items-center border-t pt-4">
+              <button class="btn-secondary" id="import-data">Import</button>
+              <button class="btn-secondary" id="export-data">Export</button>
+              <select id="export-format" class="input-field w-auto" aria-label="Export format">
+                <option value="json">JSON</option>
+                <option value="gpl">GPL</option>
+                <option value="css">CSS Variables</option>
+              </select>
+              <button class="btn-secondary ml-auto" id="clear-all">Clear All</button>
             </div>
           </div>
+        </div>
+
+        <!-- Selection Actions -->
+        <div id="selection-bar" class="hidden sticky top-2 z-20 card !p-3 flex-wrap gap-2 items-center">
+          <span id="selection-count" class="text-sm font-medium mr-auto px-1" aria-live="polite"></span>
+          <button class="btn-sm" data-bulk="all">Select all</button>
+          <button class="btn-sm" data-bulk="palette">Create palette</button>
+          <button class="btn-sm" data-bulk="tag">Add tags</button>
+          <button class="btn-sm" data-bulk="favorite">Favorite</button>
+          <button class="btn-sm" data-bulk="copy">Copy</button>
+          <button class="btn-sm" data-bulk="delete">Delete</button>
         </div>
 
         <!-- Content Area -->
-        <div id="collection-content">
-          <!-- Content will be inserted here based on current view -->
-        </div>
-
-        <!-- Empty State -->
-        <div id="empty-state" class="hidden text-center py-12">
-          <div class="max-w-md mx-auto">
-            <div class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <span class="text-2xl">🎨</span>
-            </div>
-            <h3 class="text-lg font-semibold text-gray-900 mb-2">No colors saved yet</h3>
-            <p class="text-gray-600 mb-4">Start building your color collection by saving colors from the converter or image picker.</p>
-             <button class="btn-primary start-converting-btn">
-              Start Converting Colors
-            </button>
-          </div>
-        </div>
+        <div id="collection-content"></div>
       </div>
     `
 
     this.setupEventListeners()
-    this.renderContent()
+    this.refresh()
+    watchSaved(container, () => this.refresh())
   }
 
   renderSharedPaletteBanner() {
@@ -203,12 +229,12 @@ export class ColorCollection {
       return ''
     }
 
-    const safeName = this.escapeHtml(this.sharedPalette.name || 'Shared Palette')
+    const safeName = escapeHtml(this.sharedPalette.name || 'Shared Palette')
     const swatches = this.sharedPalette.hexes.slice(0, 12)
     const extraCount = this.sharedPalette.hexes.length - swatches.length
 
     return `
-      <div class="card border border-primary-200 bg-primary-50/40">
+      <div class="card border border-primary-200 bg-primary-50/40" id="shared-palette-banner">
         <div class="flex flex-col gap-3">
           <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
             <div>
@@ -233,720 +259,540 @@ export class ColorCollection {
   }
 
   setupEventListeners() {
-    // View toggle
-    this.container.querySelectorAll('.view-toggle').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        console.log('View toggle clicked:', e.target.getAttribute('data-view'))
-        this.currentView = e.target.getAttribute('data-view')
-        console.log('Current view set to:', this.currentView)
-        
-        // Just update the content, don't re-render the entire component
-        this.renderContent()
-        
-        // Update the view toggle button styles
-        this.container.querySelectorAll('.view-toggle').forEach(toggleBtn => {
-          if (toggleBtn.getAttribute('data-view') === this.currentView) {
-            toggleBtn.classList.add('bg-white', 'shadow-sm')
-          } else {
-            toggleBtn.classList.remove('bg-white', 'shadow-sm')
-          }
-        })
-      })
+    this.container.querySelectorAll('.view-toggle').forEach((button) => {
+      button.addEventListener('click', () => this.showView(button.dataset.view))
     })
 
-    // Search
     this.getElement('search-input').addEventListener('input', (e) => {
       this.searchQuery = e.target.value
-      this.renderContent()
+      this.refresh()
     })
 
-    // Filter buttons (scoped to container)
-    this.container.querySelectorAll('.filter-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        this.currentFilter = e.target.getAttribute('data-filter')
-        this.container.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'))
-        e.target.classList.add('active')
-        this.renderContent()
+    this.getElement('quick-add').addEventListener('submit', (e) => {
+      e.preventDefault()
+      this.quickAdd(e.target.elements.namedItem('hex'))
+    })
+
+    this.container.querySelectorAll('.filter-btn').forEach((button) => {
+      button.addEventListener('click', () => {
+        this.currentFilter = button.dataset.filter
+        this.refresh()
       })
     })
 
-    // Tag filter
     this.getElement('tag-filter').addEventListener('change', (e) => {
       this.selectedTag = e.target.value
-      this.renderContent()
+      this.refresh()
     })
 
-    // Sort options
     this.getElement('sort-options').addEventListener('change', (e) => {
-      this.currentSort = e.target.value
-      this.renderContent()
+      if (this.mode === 'organize') this.mode = null
+      this.setSort(e.target.value)
+      this.refresh()
     })
 
-    // Drag mode toggle
-    this.getElement('toggle-drag-mode').addEventListener('click', () => {
-      this.isDragMode = !this.isDragMode
-      const btn = this.getElement('toggle-drag-mode')
-      if (this.isDragMode) {
-        btn.textContent = 'Organizing'
-        btn.classList.add('bg-primary-100', 'border-primary-300')
-      } else {
-        btn.textContent = 'Organize'
-        btn.classList.remove('bg-primary-100', 'border-primary-300')
-      }
-      this.renderContent()
+    this.container.querySelectorAll('.mode-btn').forEach((button) => {
+      button.addEventListener('click', () => {
+        this.setMode(this.mode === button.dataset.mode ? null : button.dataset.mode)
+      })
     })
 
-    // Actions
-    this.getElement('import-data').addEventListener('click', () => {
-      this.importData()
+    this.getElement('selection-bar').addEventListener('click', (e) => {
+      const action = e.target.closest('[data-bulk]')?.dataset.bulk
+      if (action) this.runBulkAction(action)
     })
 
-    this.getElement('export-data').addEventListener('click', () => {
-      this.exportData()
+    this.getElement('import-data').addEventListener('click', () => this.importData())
+    this.getElement('export-data').addEventListener('click', () => this.exportData())
+    this.getElement('clear-all').addEventListener('click', () => this.clearAll())
+    this.getElement('import-shared-palette')?.addEventListener('click', () => this.importSharedPalette())
+    this.getElement('dismiss-shared-palette')?.addEventListener('click', () => this.dismissSharedPalette())
+
+    const content = this.getElement('collection-content')
+    content.addEventListener('click', (e) => {
+      if (handleSaveButtonClick(e)) return
+      const button = e.target.closest('[data-action]')
+      if (button) this.runAction(button)
     })
-
-    this.getElement('clear-all').addEventListener('click', () => {
-      this.clearAll()
-    })
-
-    this.getElement('import-shared-palette')?.addEventListener('click', () => {
-      this.importSharedPalette()
-    })
-
-    this.getElement('dismiss-shared-palette')?.addEventListener('click', () => {
-      this.sharedPalette = null
-      this.render(this.container)
-    })
-
-    // Start converting button (empty state)
-    this.container.querySelector('.start-converting-btn')?.addEventListener('click', () => {
-      document.querySelector('[data-view="converter"]').click()
-    })
-
-    // Clear filters buttons (using event delegation since they're created dynamically)
-    this.container.addEventListener('click', (e) => {
-      if (e.target.id === 'clear-filters-btn' || e.target.id === 'clear-filters-palettes-btn') {
-        this.searchQuery = ''
-        this.currentFilter = 'all'
-        this.selectedTag = ''
-
-        const searchInput = this.getElement('search-input')
-        if (searchInput) searchInput.value = ''
-
-        const tagFilter = this.getElement('tag-filter')
-        if (tagFilter) tagFilter.value = ''
-
-        this.container.querySelectorAll('.filter-btn').forEach(btn => {
-          btn.classList.toggle('active', btn.getAttribute('data-filter') === 'all')
-        })
-
-        this.renderContent()
-      } else if (e.target.id === 'go-to-image-picker') {
-        // Navigate without inline onclick
-        document.querySelector('[data-view="image-picker"]').click()
-      }
-    })
+    this.setupDragAndDrop(content)
   }
 
-  loadData() {
-    this.savedColors = this.parseStoredArray('savedColors')
-    this.savedPalettes = this.parseStoredArray('savedPalettes')
+  showView(view) {
+    this.currentView = view
+    this.mode = null
+    this.selectedIds.clear()
+    this.refresh()
+  }
+
+  setSort(sort) {
+    this.currentSort = sort
+    localStorage.setItem(SORT_KEY, sort)
+  }
+
+  setMode(mode) {
+    this.mode = mode
+    this.selectedIds.clear()
+
+    if (mode === 'organize' && this.currentSort !== 'custom') {
+      // The first time, start from the order on screen instead of an arbitrary one
+      if (!localStorage.getItem(ORDERED_KEY)) {
+        const compare = COMPARE[this.currentSort]
+        colorStore.update((colors) => colors.sort(compare), { silent: true })
+      }
+      this.setSort('custom')
+    }
+    this.refresh()
+  }
+
+  /** Brings the whole page in line with storage and the current filters. */
+  refresh() {
+    this.savedColors = colorStore.load()
+    this.savedPalettes = paletteStore.load()
+
+    const tags = savedTags()
+    if (!tags.includes(this.selectedTag)) this.selectedTag = ''
+    this.getElement('tag-filter').innerHTML = `
+      <option value="">Filter by tag...</option>
+      ${tags.map((tag) => `<option value="${escapeHtml(tag)}">${escapeHtml(tag)}</option>`).join('')}
+    `
+    this.getElement('tag-filter').value = this.selectedTag
+    this.getElement('sort-options').value = this.currentSort
+
+    const labels = {
+      colors: `Individual Colors (${this.savedColors.length})`,
+      palettes: `Color Palettes (${this.savedPalettes.length})`
+    }
+    this.container.querySelectorAll('.view-toggle').forEach((button) => {
+      const isActive = button.dataset.view === this.currentView
+      button.textContent = labels[button.dataset.view]
+      button.classList.toggle('bg-white', isActive)
+      button.classList.toggle('shadow-sm', isActive)
+      button.setAttribute('aria-pressed', String(isActive))
+    })
+    this.container.querySelectorAll('.filter-btn').forEach((button) => {
+      const isActive = button.dataset.filter === this.currentFilter
+      button.classList.toggle('active', isActive)
+      button.setAttribute('aria-pressed', String(isActive))
+    })
+    this.container.querySelectorAll('.mode-btn').forEach((button) => {
+      const isActive = button.dataset.mode === this.mode
+      button.classList.toggle('hidden', this.currentView !== 'colors')
+      button.classList.toggle('ring-2', isActive)
+      button.classList.toggle('ring-primary-500', isActive)
+      button.setAttribute('aria-pressed', String(isActive))
+      button.textContent = isActive ? 'Done' : { select: 'Select', organize: 'Organize' }[button.dataset.mode]
+    })
+
+    this.renderContent()
+    this.updateSelectionBar()
   }
 
   renderContent() {
-    console.log('renderContent called, currentView:', this.currentView)
-    const contentArea = this.getElement('collection-content')
-    const emptyState = this.getElement('empty-state')
-    console.log('contentArea found:', !!contentArea, 'emptyState found:', !!emptyState)
+    const content = this.getElement('collection-content')
+    const active = /** @type {HTMLElement} */ (document.activeElement)
+    const focused = content.contains(active) ? active : null
+    const focusedHeart = [...content.querySelectorAll('.save-swatch-btn')].indexOf(focused)
+    const isColors = this.currentView === 'colors'
+    const all = isColors ? this.savedColors : this.savedPalettes
+    const items = this.getVisibleItems(all)
 
-    if (this.currentView === 'colors') {
-      let filteredColors = this.getFilteredAndSortedColors()
-      
-      if (filteredColors.length === 0 && this.savedColors.length === 0) {
-        contentArea.innerHTML = ''
-        emptyState.classList.remove('hidden')
-      } else if (filteredColors.length === 0) {
-        emptyState.classList.add('hidden')
-        contentArea.innerHTML = `
-          <div class="text-center py-12">
-            <p class="text-gray-600">No colors match your current filters.</p>
-            <button class="btn-secondary mt-2" id="clear-filters-btn">
-              Clear Filters
-            </button>
-          </div>
-        `
-      } else {
-        emptyState.classList.add('hidden')
-        this.renderColors(contentArea, filteredColors)
-      }
+    if (all.length === 0) {
+      content.innerHTML = isColors
+        ? this.renderEmptyState('🎨', 'No colors saved yet', 'Add a HEX color above, or save colors from the converter or image picker.', 'converter', 'Start Converting Colors')
+        : this.renderEmptyState('🎭', 'No palettes saved yet', 'Select colors in Individual Colors and choose “Create palette”, or extract a palette from an image.', 'image-picker', 'Pick Colors from Images')
+    } else if (items.length === 0) {
+      content.innerHTML = `
+        <div class="text-center py-12">
+          <p class="text-gray-600">No ${isColors ? 'colors' : 'palettes'} match your current filters.</p>
+          <button class="btn-secondary mt-2" data-action="clear-filters">Clear Filters</button>
+        </div>
+      `
+    } else if (isColors) {
+      content.innerHTML = `
+        ${this.mode === 'organize' ? '<p class="text-sm text-gray-600 mb-3">Drag colors, or use the arrows, to put them in your own order.</p>' : ''}
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-4" id="colors-grid">
+          ${items.map((color) => this.renderColor(color)).join('')}
+        </div>
+      `
     } else {
-      console.log('Rendering palettes view')
-      let filteredPalettes = this.getFilteredAndSortedPalettes()
-      console.log('Filtered palettes:', filteredPalettes.length, 'Total palettes:', this.savedPalettes.length)
-      
-      if (filteredPalettes.length === 0 && this.savedPalettes.length === 0) {
-        contentArea.innerHTML = `
-          <div class="text-center py-12">
-            <div class="max-w-md mx-auto">
-              <div class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <span class="text-2xl">🎭</span>
-              </div>
-              <h3 class="text-lg font-semibold text-gray-900 mb-2">No palettes saved yet</h3>
-              <p class="text-gray-600 mb-4">Create color palettes by extracting colors from images.</p>
-            <button class="btn-primary" id="go-to-image-picker">
-                Pick Colors from Images
-              </button>
-            </div>
-          </div>
-        `
-      } else if (filteredPalettes.length === 0) {
-        contentArea.innerHTML = `
-          <div class="text-center py-12">
-            <p class="text-gray-600">No palettes match your current filters.</p>
-            <button class="btn-secondary mt-2" id="clear-filters-palettes-btn">
-              Clear Filters
-            </button>
-          </div>
-        `
-      } else {
-        this.renderPalettes(contentArea, filteredPalettes)
-      }
+      const savedHexes = colorStore.savedHexes()
+      content.innerHTML = `
+        <div class="space-y-6" id="palettes-grid">
+          ${items.map((palette) => this.renderPalette(palette, savedHexes)).join('')}
+        </div>
+      `
+    }
+
+    // Rendering replaced the button that was just used; keep keyboard focus on it
+    if (focusedHeart !== -1) {
+      content.querySelectorAll('.save-swatch-btn')[focusedHeart]?.focus({ preventScroll: true })
+    } else if (focused?.dataset.action) {
+      this.focusAction(focused.dataset.action, focused.dataset.id)
     }
   }
 
-  getFilteredAndSortedColors() {
-    let filtered = [...this.savedColors]
-    
-    // Apply search filter
-    if (this.searchQuery) {
-      const query = this.searchQuery.toLowerCase()
-      filtered = filtered.filter(color => 
-        color.hex.toLowerCase().includes(query) ||
-        (color.tags && color.tags.some(tag => tag.toLowerCase().includes(query)))
-      )
-    }
-    
-    // Apply category filter
-    if (this.currentFilter === 'favorites') {
-      filtered = filtered.filter(color => color.isFavorite)
-    } else if (this.currentFilter === 'recent') {
-      const oneWeekAgo = new Date()
-      oneWeekAgo.setDate(oneWeekAgo.getDate() - 7)
-      filtered = filtered.filter(color => new Date(color.createdAt || color.timestamp) > oneWeekAgo)
-    }
-    
-    // Apply tag filter
-    if (this.selectedTag) {
-      filtered = filtered.filter(color => 
-        color.tags && color.tags.includes(this.selectedTag)
-      )
-    }
-    
-    // Apply sorting
-    filtered.sort((a, b) => {
-      switch (this.currentSort) {
-        case 'newest':
-          return new Date(b.createdAt || b.timestamp) - new Date(a.createdAt || a.timestamp)
-        case 'oldest':
-          return new Date(a.createdAt || a.timestamp) - new Date(b.createdAt || b.timestamp)
-        case 'most-used':
-          return (b.usageCount || 0) - (a.usageCount || 0)
-        case 'alphabetical':
-          return a.hex.localeCompare(b.hex)
-        default:
-          return 0
-      }
-    })
-    
-    return filtered
+  focusAction(action, id) {
+    const buttons = this.container.querySelectorAll(`#collection-content [data-action="${action}"]`)
+    ;[...buttons].find((button) => button.dataset.id === String(id))?.focus({ preventScroll: true })
   }
 
-  getFilteredAndSortedPalettes() {
-    let filtered = [...this.savedPalettes]
-    
-    // Apply search filter
-    if (this.searchQuery) {
-      const query = this.searchQuery.toLowerCase()
-      filtered = filtered.filter(palette => 
-        palette.name.toLowerCase().includes(query) ||
-        (palette.tags && palette.tags.some(tag => tag.toLowerCase().includes(query))) ||
-        palette.colors.some(color => color.hex.toLowerCase().includes(query))
-      )
-    }
-    
-    // Apply category filter
-    if (this.currentFilter === 'favorites') {
-      filtered = filtered.filter(palette => palette.isFavorite)
-    } else if (this.currentFilter === 'recent') {
-      const oneWeekAgo = new Date()
-      oneWeekAgo.setDate(oneWeekAgo.getDate() - 7)
-      filtered = filtered.filter(palette => new Date(palette.createdAt || palette.timestamp) > oneWeekAgo)
-    }
-    
-    // Apply tag filter
-    if (this.selectedTag) {
-      filtered = filtered.filter(palette => 
-        palette.tags && palette.tags.includes(this.selectedTag)
-      )
-    }
-    
-    // Apply sorting
-    filtered.sort((a, b) => {
-      switch (this.currentSort) {
-        case 'newest':
-          return new Date(b.createdAt || b.timestamp) - new Date(a.createdAt || a.timestamp)
-        case 'oldest':
-          return new Date(a.createdAt || a.timestamp) - new Date(b.createdAt || b.timestamp)
-        case 'most-used':
-          return (b.usageCount || 0) - (a.usageCount || 0)
-        case 'alphabetical':
-          return a.name.localeCompare(b.name)
-        default:
-          return 0
-      }
-    })
-    
-    return filtered
-  }
-
-  renderColors(container, colors = null) {
-    const colorsToRender = colors || this.savedColors
-    
-    container.innerHTML = `
-      <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-4" id="colors-grid">
-        ${colorsToRender.map(color => `
-          <div class="color-item group relative ${this.isDragMode ? 'draggable cursor-move' : ''}" 
-               data-color="${color.hex}" 
-               data-id="${color.id}"
-               ${this.isDragMode ? 'draggable="true"' : ''}>
-            
-            <!-- Favorite Star -->
-            <button class="absolute top-1 right-1 w-6 h-6 rounded-full bg-white bg-opacity-80 flex items-center justify-center text-xs z-10 hover:bg-opacity-100 transition-all ${color.isFavorite ? 'text-yellow-500' : 'text-gray-400'} toggle-favorite-btn"
-                    data-id="${color.id}" title="${color.isFavorite ? 'Remove from favorites' : 'Add to favorites'}">
-              ${color.isFavorite ? '⭐' : '☆'}
-            </button>
-            
-            <!-- Color Square -->
-             <button class="aspect-square w-full rounded-lg border-2 border-gray-200 cursor-pointer hover:border-gray-400 transition-all hover:scale-105 color-swatch-btn"
-                 style="background-color: ${color.hex}"
-                 data-hex="${color.hex}"
-                 title="Click to copy ${color.hex}">
-             </button>
-            
-            <!-- Color Info -->
-            <div class="text-xs text-center mt-1 font-mono">${color.hex}</div>
-            <div class="text-xs text-center text-gray-500">${new Date(color.createdAt || color.timestamp).toLocaleDateString()}</div>
-            
-            <!-- Tags -->
-            ${color.tags && color.tags.length > 0 ? `
-              <div class="flex flex-wrap gap-1 mt-1 justify-center">
-                ${color.tags.slice(0, 2).map(tag => `
-                  <span class="inline-block bg-gray-100 text-gray-600 text-xs px-1 py-0.5 rounded">${tag}</span>
-                `).join('')}
-                ${color.tags.length > 2 ? `<span class="text-xs text-gray-400">+${color.tags.length - 2}</span>` : ''}
-              </div>
-            ` : ''}
-            
-            <!-- Actions Overlay -->
-            <div class="absolute inset-0 bg-black bg-opacity-50 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2">
-               <button class="w-8 h-8 bg-white rounded-full flex items-center justify-center text-sm hover:bg-gray-100 copy-color-btn" data-hex="${color.hex}" title="Copy">
-                📋
-              </button>
-               <button class="w-8 h-8 bg-white rounded-full flex items-center justify-center text-sm hover:bg-gray-100 edit-tags-btn" data-id="${color.id}" title="Edit Tags">
-                🏷️
-              </button>
-               <button class="w-8 h-8 bg-white rounded-full flex items-center justify-center text-sm hover:bg-gray-100 delete-color-btn" data-id="${color.id}" title="Delete">
-                🗑️
-              </button>
-            </div>
-          </div>
-        `).join('')}
+  renderEmptyState(icon, title, text, view, buttonLabel) {
+    return `
+      <div class="text-center py-12 max-w-md mx-auto" id="empty-state">
+        <div class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
+          <span class="text-2xl">${icon}</span>
+        </div>
+        <h3 class="text-lg font-semibold text-gray-900 mb-2">${title}</h3>
+        <p class="text-gray-600 mb-4">${text}</p>
+        <button class="btn-primary" data-action="go-to" data-target="${view}">${buttonLabel}</button>
       </div>
     `
-
-    this.setupColorActions()
-    if (this.isDragMode) {
-      this.setupDragAndDrop()
-    }
   }
 
-  renderPalettes(container, palettes = this.savedPalettes) {
-    container.innerHTML = `
-      <div class="space-y-6" id="palettes-grid">
-        ${palettes.map(palette => `
-          <div class="card palette-item" data-id="${palette.id}">
-            <div class="flex justify-between items-start mb-4">
-              <div>
-                <h3 class="font-semibold text-lg">${palette.name}</h3>
-                <p class="text-sm text-gray-600">${palette.colors.length} colors • ${new Date(palette.timestamp).toLocaleDateString()}</p>
-              </div>
-              <div class="flex space-x-2">
-                <button class="text-gray-400 hover:text-primary-600 share-palette-btn" data-id="${palette.id}" title="Share palette link">
-                  🔗
-                </button>
-                <button class="text-gray-400 hover:text-gray-600 copy-palette-btn" data-id="${palette.id}" title="Copy all colors">
-                  📋
-                </button>
-                <button class="text-gray-400 hover:text-red-600 delete-palette-btn" data-id="${palette.id}" title="Delete palette">
-                  🗑️
-                </button>
-              </div>
-            </div>
-            
-            <div class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2">
-              ${palette.colors.map(color => `
-                <button class="aspect-square rounded border-2 border-gray-200 cursor-pointer hover:border-gray-400 transition-colors palette-color-tile"
-                     style="background-color: ${color.hex}"
-                     title="${color.hex}"
-                     data-hex="${color.hex}">
-                </button>
-              `).join('')}
-            </div>
-          </div>
+  getVisibleItems(items) {
+    const words = this.searchQuery.toLowerCase().split(/\s+/).filter(Boolean)
+    const visible = items.filter((item) => {
+      if (this.currentFilter === 'favorites' && !item.isFavorite) return false
+      if (this.currentFilter === 'recent' && savedAt(item) < Date.now() - WEEK) return false
+      if (this.selectedTag && !item.tags.includes(this.selectedTag)) return false
+      return this.matchesSearch(item, words)
+    })
+    return visible.sort(COMPARE[this.currentSort])
+  }
+
+  // Every word has to appear in the name, a tag, a HEX value or a color word like "blue"
+  matchesSearch(item, words) {
+    if (words.length === 0) return true
+    const hexes = itemHexes(item)
+    const text = [item.name, ...item.tags, ...hexes, ...hexes.map(colorFamily)].join('\n').toLowerCase()
+    return words.every((word) => text.includes(word) || text.includes(normalizeHex(word) || word))
+  }
+
+  renderActionButton(action, id, icon, label, extra = '') {
+    return `<button class="h-11 min-w-[44px] sm:h-9 sm:min-w-[36px] rounded flex items-center justify-center text-sm hover:bg-gray-100 disabled:opacity-30 ${extra}" data-action="${action}" data-id="${escapeHtml(id)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${icon}</button>`
+  }
+
+  renderFavoriteButton(item, extra = '') {
+    const label = `${item.isFavorite ? 'Remove from favorites' : 'Add to favorites'}: ${item.name || item.hex}`
+    return `
+      <button class="toggle-favorite-btn w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center text-sm ${item.isFavorite ? 'text-yellow-500' : 'text-gray-500'} ${extra}"
+              data-action="favorite" data-id="${escapeHtml(item.id)}" aria-pressed="${Boolean(item.isFavorite)}"
+              title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><span class="w-7 h-7 rounded-full bg-white/90 hover:bg-white flex items-center justify-center">${item.isFavorite ? '⭐' : '☆'}</span></button>
+    `
+  }
+
+  renderTags(item, limit) {
+    if (item.tags.length === 0) return ''
+    return `
+      <div class="tag-list flex flex-wrap gap-1 mt-1">
+        ${item.tags.slice(0, limit).map((tag) => `
+          <button class="tag-chip max-w-full truncate bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs px-1.5 py-0.5 rounded" data-action="filter-tag" data-tag="${escapeHtml(tag)}" title="Show everything tagged ${escapeHtml(tag)}">${escapeHtml(tag)}</button>
         `).join('')}
+        ${item.tags.length > limit ? `<span class="text-xs text-gray-500">+${item.tags.length - limit}</span>` : ''}
       </div>
     `
-
-    // Wire up palette actions
-    container.querySelectorAll('.copy-palette-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation()
-        const id = btn.dataset.id
-        this.copyPalette(id)
-      })
-    })
-    container.querySelectorAll('.share-palette-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation()
-        const id = btn.dataset.id
-        this.sharePalette(id)
-      })
-    })
-    container.querySelectorAll('.delete-palette-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation()
-        const id = btn.dataset.id
-        this.deletePalette(id)
-      })
-    })
-
-    container.querySelectorAll('.palette-color-tile').forEach(tile => {
-      tile.addEventListener('click', () => {
-        const hex = tile.dataset.hex
-        navigator.clipboard.writeText(hex)
-        this.showToast(`Copied ${hex}`)
-      })
-    })
   }
 
-  setupColorActions() {
-    // Add click to copy functionality
-    this.container.querySelectorAll('.color-swatch-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const hex = btn.dataset.hex
-        navigator.clipboard.writeText(hex)
-        this.showToast(`Copied ${hex}`)
-      })
-    })
+  renderColor(color) {
+    const hex = escapeHtml(color.hex)
+    const id = escapeHtml(color.id)
+    const label = color.name || color.hex
+    const isSelecting = this.mode === 'select'
+    const isOrganizing = this.mode === 'organize'
+    const isSelected = this.selectedIds.has(String(color.id))
+    const swatchLabel = isSelecting ? `Select ${label}` : `Copy ${color.hex}`
 
-    // Actions overlay buttons
-    this.container.querySelectorAll('.copy-color-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation()
-        const hex = btn.dataset.hex
-        navigator.clipboard.writeText(hex)
-        this.showToast('Copied!')
-      })
-    })
+    return `
+      <div class="color-item relative min-w-0 rounded-lg ${isSelected ? 'ring-4 ring-primary-500 ring-offset-2' : ''} ${isOrganizing ? 'draggable cursor-move' : ''}"
+           role="group" aria-label="${escapeHtml(label)}" data-color="${hex}" data-id="${id}" ${isOrganizing ? 'draggable="true"' : ''}>
+        ${isSelecting ? `
+          <span class="absolute top-1 right-1 z-10 w-7 h-7 rounded-full border border-gray-300 flex items-center justify-center text-sm pointer-events-none ${isSelected ? 'bg-primary-500 text-white' : 'bg-white/90'}" aria-hidden="true">${isSelected ? '✓' : ''}</span>
+        ` : this.renderFavoriteButton(color, 'absolute top-0 right-0 z-10')}
 
-    this.container.querySelectorAll('.edit-tags-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation()
-        const id = btn.dataset.id
-        this.editColorTags(id)
-      })
-    })
+        <!-- Inert while organizing: Firefox cannot start a drag from a button -->
+        <button class="h-24 w-full rounded-lg border-2 border-gray-200 hover:border-gray-400 transition-colors color-swatch-btn ${isOrganizing ? 'pointer-events-none' : ''}"
+                style="background-color: ${hex}" ${isOrganizing ? 'tabindex="-1"' : ''} ${isSelecting ? `aria-pressed="${isSelected}"` : ''}
+                data-action="${isSelecting ? 'toggle-selection' : 'copy'}" data-id="${id}" data-hex="${hex}"
+                title="${escapeHtml(swatchLabel)}" aria-label="${escapeHtml(swatchLabel)}"></button>
 
-    this.container.querySelectorAll('.delete-color-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation()
-        const id = btn.dataset.id
-        this.deleteColor(id)
-      })
-    })
+        <div class="px-1 mt-1">
+          ${color.name ? `<div class="color-name text-sm font-medium text-gray-900 truncate" title="${escapeHtml(color.name)}">${escapeHtml(color.name)}</div>` : ''}
+          <div class="text-xs font-mono text-gray-600 truncate">${hex}</div>
+          ${isSelecting || isOrganizing ? '' : this.renderTags(color, 2)}
+        </div>
 
-    // Favorite star toggle
-    this.container.querySelectorAll('.toggle-favorite-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation()
-        const id = btn.dataset.id
-        this.toggleFavorite(id)
-      })
-    })
+        ${isSelecting ? '' : `
+          <div class="flex justify-between mt-1">
+            ${isOrganizing ? `
+              ${this.renderActionButton('move-back', color.id, '◀', `Move ${label} back`)}
+              ${this.renderActionButton('move-forward', color.id, '▶', `Move ${label} forward`)}
+            ` : `
+              ${this.renderActionButton('copy', color.id, '📋', `Copy ${color.hex}`)}
+              ${this.renderActionButton('edit', color.id, '✏️', `Edit ${label}`, 'edit-color-btn')}
+              ${this.renderActionButton('delete', color.id, '🗑️', `Delete ${label}`, 'delete-color-btn')}
+            `}
+          </div>
+        `}
+      </div>
+    `
   }
 
-  filterContent(searchTerm) {
-    const items = document.querySelectorAll(this.currentView === 'colors' ? '.color-item' : '.palette-item')
-    
-    items.forEach(item => {
-      const text = item.textContent.toLowerCase()
-      const matches = text.includes(searchTerm.toLowerCase())
-      item.style.display = matches ? 'block' : 'none'
-    })
+  renderPalette(palette, savedHexes) {
+    return `
+      <div class="card palette-item" data-id="${escapeHtml(palette.id)}">
+        <div class="flex flex-wrap justify-between items-start gap-2 mb-4">
+          <div class="min-w-0">
+            <h3 class="font-semibold text-lg break-words">${escapeHtml(palette.name)}</h3>
+            <p class="text-sm text-gray-600">${plural(palette.colors.length, 'color')}${savedAt(palette) ? ` • ${new Date(savedAt(palette)).toLocaleDateString()}` : ''}</p>
+            ${this.renderTags(palette, 6)}
+          </div>
+          <div class="flex items-center -mx-2 sm:mx-0">
+            ${this.renderFavoriteButton(palette)}
+            ${this.renderActionButton('edit', palette.id, '✏️', `Edit ${palette.name}`, 'edit-palette-btn')}
+            ${this.renderActionButton('share', palette.id, '🔗', `Copy link to ${palette.name}`, 'share-palette-btn')}
+            ${this.renderActionButton('copy', palette.id, '📋', `Copy all colors of ${palette.name}`, 'copy-palette-btn')}
+            ${this.renderActionButton('delete', palette.id, '🗑️', `Delete ${palette.name}`, 'delete-palette-btn')}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-2">
+          ${palette.colors.map((color) => `
+            <div class="min-w-0">
+              <button class="h-16 w-full rounded border-2 border-gray-200 hover:border-gray-400 transition-colors palette-color-tile"
+                      style="background-color: ${escapeHtml(color.hex)}"
+                      title="Copy ${escapeHtml(color.hex)}" aria-label="Copy ${escapeHtml(color.hex)}"
+                      data-action="copy-hex" data-hex="${escapeHtml(color.hex)}"></button>
+              <div class="flex flex-wrap items-center justify-center gap-x-1.5 text-xs font-mono text-gray-600">
+                ${escapeHtml(color.hex)}${renderSaveButton(color.hex, savedHexes)}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `
   }
 
-  toggleFavorite(colorId) {
-    const colorIndex = this.savedColors.findIndex(c => c.id.toString() === colorId)
-    if (colorIndex !== -1) {
-      this.savedColors[colorIndex].isFavorite = !this.savedColors[colorIndex].isFavorite
-      this.savedColors[colorIndex].lastUsed = new Date().toISOString()
-      localStorage.setItem('savedColors', JSON.stringify(this.savedColors))
-      this.renderContent()
+  runAction(button) {
+    const { action, id, hex, tag, target } = button.dataset
+    const isColors = this.currentView === 'colors'
+    const store = isColors ? colorStore : paletteStore
+    const item = (isColors ? this.savedColors : this.savedPalettes).find((entry) => String(entry.id) === id)
+
+    switch (action) {
+      case 'go-to':
+        /** @type {HTMLElement} */ (document.querySelector(`nav [data-view="${target}"]`))?.click()
+        return
+      case 'clear-filters':
+        this.searchQuery = ''
+        this.getElement('search-input').value = ''
+        this.currentFilter = 'all'
+        this.selectedTag = ''
+        this.refresh()
+        return
+      case 'filter-tag':
+        this.selectedTag = tag
+        this.refresh()
+        return
+      case 'copy-hex':
+        this.copyText(hex)
+        return
+    }
+
+    if (!item) return
+    switch (action) {
+      case 'copy':
+        this.copyText(itemHexes(item).join(', '), isColors ? `Copied ${item.hex}` : 'Palette copied!')
+        store.recordUse(id)
+        break
+      case 'favorite':
+        store.patch([id], { isFavorite: !item.isFavorite })
+        break
+      case 'edit':
+        this.editItem(item)
+        break
+      case 'share':
+        this.sharePalette(item)
+        break
+      case 'delete':
+        removeWithUndo(store, [id], `Deleted ${item.name || item.hex}`)
+        break
+      case 'toggle-selection':
+        if (!this.selectedIds.delete(id)) this.selectedIds.add(id)
+        this.refresh()
+        break
+      case 'move-back':
+      case 'move-forward': {
+        const visible = this.getVisibleItems(this.savedColors)
+        const neighbor = visible[visible.indexOf(item) + (action === 'move-back' ? -1 : 1)]
+        if (neighbor) this.moveColor(id, neighbor.id)
+        break
+      }
     }
   }
 
-  editColorTags(colorId) {
-    const color = this.savedColors.find(c => c.id.toString() === colorId)
-    if (!color) return
-
-    const currentTags = color.tags || []
-    const newTags = prompt('Enter tags (comma-separated):', currentTags.join(', '))
-    
-    if (newTags !== null) {
-      color.tags = newTags.split(',').map(tag => tag.trim()).filter(tag => tag.length > 0)
-      color.lastUsed = new Date().toISOString()
-      localStorage.setItem('savedColors', JSON.stringify(this.savedColors))
-      this.renderContent()
+  editItem(item) {
+    const onClose = () => this.focusAction('edit', item.id)
+    if (item.hex) {
+      openColorEditor(item, { onClose, onOpenColor: this.onOpenColor })
+    } else {
+      openPaletteEditor(item, { onClose })
     }
   }
 
-  deleteColor(colorId) {
-    if (confirm('Are you sure you want to delete this color?')) {
-      this.savedColors = this.savedColors.filter(c => c.id.toString() !== colorId)
-      localStorage.setItem('savedColors', JSON.stringify(this.savedColors))
-      this.renderContent()
-    }
+  copyText(text, message = `Copied ${text}`) {
+    navigator.clipboard.writeText(text)
+    showToast(message)
   }
 
-  copyPalette(paletteId) {
-    const palette = this.savedPalettes.find(p => p.id.toString() === paletteId)
-    if (!palette || !Array.isArray(palette.colors)) return
-
-    const colors = palette.colors
-      .map(color => color?.hex)
-      .filter(Boolean)
-      .join(', ')
-
-    if (!colors) return
-
-    navigator.clipboard.writeText(colors)
-    palette.usageCount = (palette.usageCount || 0) + 1
-    palette.lastUsed = new Date().toISOString()
-    localStorage.setItem('savedPalettes', JSON.stringify(this.savedPalettes))
-    this.showToast('Palette copied!')
-  }
-
-  sharePalette(paletteId) {
-    const palette = this.savedPalettes.find(p => p.id.toString() === paletteId)
-    if (!palette || !Array.isArray(palette.colors) || palette.colors.length === 0) return
-
-    const colors = palette.colors
-      .map((color) => this.normalizeHex(color?.hex))
-      .filter(Boolean)
-
-    if (colors.length === 0) return
-
-    const params = new URLSearchParams({
-      name: palette.name || 'Shared Palette',
-      colors: colors.join(',')
-    })
-
-    const shareUrl = `${window.location.origin}/palette?${params.toString()}`
-    navigator.clipboard.writeText(shareUrl)
-    this.showToast('Palette link copied!')
-  }
-
-  importSharedPalette() {
-    if (!this.sharedPalette || !Array.isArray(this.sharedPalette.hexes) || this.sharedPalette.hexes.length === 0) {
+  quickAdd(input) {
+    const hex = normalizeHex(input.value)
+    if (!hex) {
+      showToast('Enter a HEX color such as #ff8800', { type: 'error' })
+      input.focus()
       return
     }
 
-    const paletteColors = this.sharedPalette.hexes
-      .map((hex) => this.normalizeHex(hex))
-      .filter(Boolean)
-      .map((hex) => ({
-        hex,
-        rgb: this.hexToRgb(hex),
-        timestamp: new Date().toISOString(),
-        id: Date.now() + Math.random()
-      }))
-
-    if (paletteColors.length === 0) return
-
-    const paletteData = {
-      name: this.sharedPalette.name || 'Shared Palette',
-      colors: paletteColors,
-      timestamp: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-      id: Date.now(),
-      tags: ['shared-link'],
-      isFavorite: false
-    }
-
-    const alreadyExists = this.savedPalettes.some((palette) => {
-      const existingHexes = (palette.colors || [])
-        .map((color) => this.normalizeHex(color?.hex))
-        .filter(Boolean)
-      return existingHexes.length === paletteColors.length &&
-        existingHexes.every((hex, index) => hex === paletteColors[index].hex)
+    const existing = colorStore.find(hex)
+    const color = existing || colorStore.add(hex)
+    input.value = ''
+    showToast(existing ? `${hex} is already in your collection` : `Added ${hex}`, {
+      type: existing ? 'neutral' : 'success',
+      actionLabel: existing ? 'Edit' : 'Add name',
+      onAction: () => this.editItem(colorStore.find(hex) || color)
     })
+  }
 
-    if (!alreadyExists) {
-      this.savedPalettes.push(paletteData)
-      localStorage.setItem('savedPalettes', JSON.stringify(this.savedPalettes))
-    }
+  updateSelectionBar() {
+    const known = new Set(this.savedColors.map((color) => String(color.id)))
+    this.selectedIds.forEach((id) => known.has(id) || this.selectedIds.delete(id))
 
-    const existingColorSet = new Set(this.savedColors.map((color) => this.normalizeHex(color.hex)).filter(Boolean))
-    paletteColors.forEach((color) => {
-      if (existingColorSet.has(color.hex)) return
-      this.savedColors.push({
-        hex: color.hex,
-        r: color.rgb.r,
-        g: color.rgb.g,
-        b: color.rgb.b,
-        timestamp: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-        lastUsed: new Date().toISOString(),
-        id: Date.now() + Math.random(),
-        tags: ['shared-link'],
-        isFavorite: false,
-        usageCount: 0
-      })
-      existingColorSet.add(color.hex)
+    const bar = this.getElement('selection-bar')
+    bar.classList.toggle('hidden', this.mode !== 'select')
+    bar.classList.toggle('flex', this.mode === 'select')
+    this.getElement('selection-count').textContent = this.selectedIds.size === 0
+      ? 'Tap colors to select them'
+      : `${this.selectedIds.size} selected`
+    bar.querySelectorAll('[data-bulk]').forEach((button) => {
+      const isDisabled = button.dataset.bulk !== 'all' && this.selectedIds.size === 0
+      button.disabled = isDisabled
+      button.classList.toggle('opacity-50', isDisabled)
     })
+  }
 
-    localStorage.setItem('savedColors', JSON.stringify(this.savedColors))
+  runBulkAction(action) {
+    const visible = this.getVisibleItems(this.savedColors)
+    const ids = [...this.selectedIds]
+    // Everything selected, in the order shown on screen
+    const colors = [...this.savedColors].sort(COMPARE[this.currentSort]).filter((color) => this.selectedIds.has(String(color.id)))
 
+    switch (action) {
+      case 'all':
+        visible.forEach((color) => this.selectedIds.add(String(color.id)))
+        this.refresh()
+        break
+      case 'palette':
+        openEditDialog({
+          title: 'New palette',
+          item: { colors },
+          onSave: ({ name, ...details }) => {
+            const palette = paletteStore.add(name || `Palette ${new Date().toLocaleDateString()}`, itemHexes({ colors }), details)
+            this.setMode(null)
+            showToast(`Saved "${palette.name}"`, { actionLabel: 'View', onAction: () => this.showView('palettes') })
+          }
+        })
+        break
+      case 'tag':
+        openEditDialog({
+          title: `Add tags to ${plural(colors.length, 'color')}`,
+          item: { colors },
+          tagsOnly: true,
+          onSave: ({ tags }) => colorStore.patch(ids, (color) => ({ tags: [...new Set([...color.tags, ...tags])] }))
+        })
+        break
+      case 'favorite': {
+        const isFavorite = colors.some((color) => !color.isFavorite)
+        colorStore.patch(ids, { isFavorite })
+        showToast(`${isFavorite ? 'Added' : 'Removed'} ${plural(colors.length, 'favorite')}`)
+        break
+      }
+      case 'copy':
+        this.copyText(itemHexes({ colors }).join(', '), `Copied ${plural(colors.length, 'color')}`)
+        break
+      case 'delete':
+        removeWithUndo(colorStore, ids, `Deleted ${plural(colors.length, 'color')}`)
+        break
+    }
+  }
+
+  setupDragAndDrop(content) {
+    const markTarget = (item, isTarget) => item?.classList.toggle('ring-2', isTarget)
+    const itemOf = (e) => (this.mode === 'organize' ? e.target.closest('.color-item') : null)
+    let draggedId = null
+
+    content.addEventListener('dragstart', (e) => {
+      const item = itemOf(e)
+      if (!item) return
+      draggedId = item.dataset.id
+      e.dataTransfer.setData('text/plain', item.dataset.color)
+      item.classList.add('opacity-50')
+    })
+    content.addEventListener('dragend', (e) => {
+      draggedId = null
+      itemOf(e)?.classList.remove('opacity-50')
+    })
+    content.addEventListener('dragover', (e) => {
+      if (draggedId === null || !itemOf(e)) return
+      e.preventDefault()
+      markTarget(itemOf(e), true)
+    })
+    content.addEventListener('dragleave', (e) => markTarget(itemOf(e), false))
+    content.addEventListener('drop', (e) => {
+      const item = itemOf(e)
+      if (draggedId === null || !item) return
+      e.preventDefault()
+      const id = draggedId
+      draggedId = null
+      markTarget(item, false)
+      this.moveColor(id, item.dataset.id)
+    })
+  }
+
+  /** Moves a color to the place of another one in "My Order". */
+  moveColor(id, targetId) {
+    localStorage.setItem(ORDERED_KEY, '1')
+    colorStore.update((colors) => {
+      const from = colors.findIndex((color) => String(color.id) === String(id))
+      const to = colors.findIndex((color) => String(color.id) === String(targetId))
+      if (from !== -1 && to !== -1) colors.splice(to, 0, colors.splice(from, 1)[0])
+    })
+  }
+
+  sharePalette(palette) {
+    const hexes = itemHexes(palette).map(normalizeHex).filter(Boolean)
+    if (hexes.length === 0) return
+
+    const params = new URLSearchParams({ name: palette.name, colors: hexes.join(',') })
+    this.copyText(`${window.location.origin}/palette?${params.toString()}`, 'Palette link copied!')
+  }
+
+  dismissSharedPalette() {
     this.sharedPalette = null
-    this.render(this.container)
-    this.showToast('Shared palette imported!')
+    this.getElement('shared-palette-banner')?.remove()
   }
 
-  deletePalette(paletteId) {
-    if (!confirm('Are you sure you want to delete this palette?')) return
+  importSharedPalette() {
+    const hexes = (this.sharedPalette?.hexes || []).map(normalizeHex).filter(Boolean)
+    if (hexes.length === 0) return
 
-    this.savedPalettes = this.savedPalettes.filter(p => p.id.toString() !== paletteId)
-    localStorage.setItem('savedPalettes', JSON.stringify(this.savedPalettes))
-    this.renderContent()
-    this.showToast('Palette deleted!')
-  }
-
-  setupDragAndDrop() {
-    const colorItems = document.querySelectorAll('.color-item')
-    
-    colorItems.forEach(item => {
-      item.addEventListener('dragstart', (e) => {
-        e.dataTransfer.setData('text/plain', item.dataset.id)
-        item.classList.add('opacity-50')
-      })
-      
-      item.addEventListener('dragend', (e) => {
-        item.classList.remove('opacity-50')
-      })
-      
-      item.addEventListener('dragover', (e) => {
-        e.preventDefault()
-        item.classList.add('border-primary-400', 'scale-105')
-      })
-      
-      item.addEventListener('dragleave', (e) => {
-        item.classList.remove('border-primary-400', 'scale-105')
-      })
-      
-      item.addEventListener('drop', (e) => {
-        e.preventDefault()
-        item.classList.remove('border-primary-400', 'scale-105')
-        
-        const draggedId = e.dataTransfer.getData('text/plain')
-        const targetId = item.dataset.id
-        
-        if (draggedId !== targetId) {
-          this.reorderColors(draggedId, targetId)
-        }
-      })
-    })
-  }
-
-  reorderColors(draggedId, targetId) {
-    const draggedIndex = this.savedColors.findIndex(c => c.id.toString() === draggedId)
-    const targetIndex = this.savedColors.findIndex(c => c.id.toString() === targetId)
-    
-    if (draggedIndex !== -1 && targetIndex !== -1) {
-      const draggedColor = this.savedColors.splice(draggedIndex, 1)[0]
-      this.savedColors.splice(targetIndex, 0, draggedColor)
-      
-      localStorage.setItem('savedColors', JSON.stringify(this.savedColors))
-      this.renderContent()
-      this.showToast('Colors reordered!')
+    const signature = hexes.join(',')
+    const alreadyExists = paletteStore.load().some((palette) => itemHexes(palette).map(normalizeHex).join(',') === signature)
+    if (!alreadyExists) {
+      paletteStore.add(this.sharedPalette.name || 'Shared Palette', hexes, { tags: ['shared-link'] })
     }
-  }
+    hexes.forEach((hex) => colorStore.add(hex, { tags: ['shared-link'] }))
 
-  normalizeHex(value) {
-    if (!value || typeof value !== 'string') return null
-
-    let hex = value.trim().toLowerCase()
-    if (!hex.startsWith('#')) {
-      hex = `#${hex}`
-    }
-
-    if (/^#[0-9a-f]{3}$/.test(hex)) {
-      hex = `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`
-    }
-
-    return /^#[0-9a-f]{6}$/.test(hex) ? hex : null
-  }
-
-  hexToRgb(hex) {
-    const normalized = this.normalizeHex(hex)
-    if (!normalized) return { r: 0, g: 0, b: 0 }
-
-    const match = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(normalized)
-    if (!match) return { r: 0, g: 0, b: 0 }
-
-    return {
-      r: parseInt(match[1], 16),
-      g: parseInt(match[2], 16),
-      b: parseInt(match[3], 16)
-    }
-  }
-
-  rgbToHex(r, g, b) {
-    return '#' + [r, g, b].map((value) => {
-      const safe = Math.max(0, Math.min(255, Math.round(value)))
-      const hex = safe.toString(16)
-      return hex.length === 1 ? `0${hex}` : hex
-    }).join('')
-  }
-
-  escapeHtml(value) {
-    return String(value)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
-  }
-
-  showToast(message) {
-    const toast = document.createElement('div')
-    toast.className = 'fixed bottom-4 right-4 bg-green-500 text-white px-4 py-2 rounded-lg shadow-lg z-50 animate-slide-up'
-    toast.textContent = message
-    
-    document.body.appendChild(toast)
-    
-    setTimeout(() => {
-      toast.remove()
-    }, 2000)
+    this.dismissSharedPalette()
+    showToast('Shared palette imported!')
   }
 
   importData() {
@@ -954,16 +800,15 @@ export class ColorCollection {
     input.type = 'file'
     input.accept = '.json,.gpl,.css,.txt'
     
-    input.onchange = (e) => {
-      const file = e.target.files[0]
+    input.onchange = () => {
+      const file = input.files[0]
       if (file) {
         const reader = new FileReader()
         reader.onload = (event) => {
           try {
             const imported = this.parseImportFile(file.name, String(event.target.result || ''))
             const added = this.mergeImportedData(imported)
-            this.render(this.container)
-            this.showToast(`Imported ${added.colors} colors and ${added.palettes} palettes!`)
+            showToast(`Imported ${plural(added.colors, 'color')} and ${plural(added.palettes, 'palette')}!`)
           } catch {
             alert('Unsupported or invalid import file format.')
           }
@@ -990,35 +835,35 @@ export class ColorCollection {
         JSON.stringify(data, null, 2),
         'application/json'
       )
-      this.showToast('JSON export completed!')
+      showToast('JSON export completed!')
       return
     }
 
-    const exportHexes = this.getExportHexes()
-    if (exportHexes.length === 0) {
-      this.showToast('Nothing to export yet.')
+    const exportColors = this.getExportColors()
+    if (exportColors.length === 0) {
+      showToast('Nothing to export yet.')
       return
     }
 
     if (format === 'gpl') {
-      const content = this.buildGplContent(exportHexes)
+      const content = this.buildGplContent(exportColors)
       this.downloadTextFile(
         `color-awesome-palette-${dateSuffix}.gpl`,
         content,
         'text/plain'
       )
-      this.showToast('GPL export completed!')
+      showToast('GPL export completed!')
       return
     }
 
     if (format === 'css') {
-      const content = this.buildCssVariablesContent(exportHexes)
+      const content = this.buildCssVariablesContent(exportColors)
       this.downloadTextFile(
         `color-awesome-palette-${dateSuffix}.css`,
         content,
         'text/css'
       )
-      this.showToast('CSS variables export completed!')
+      showToast('CSS variables export completed!')
     }
   }
 
@@ -1106,8 +951,9 @@ export class ColorCollection {
       const r = Math.max(0, Math.min(255, Number(match[1])))
       const g = Math.max(0, Math.min(255, Number(match[2])))
       const b = Math.max(0, Math.min(255, Number(match[3])))
-      const hex = this.rgbToHex(r, g, b)
-      colors.push(this.createPaletteColor(hex))
+      const hex = `#${[r, g, b].map((value) => value.toString(16).padStart(2, '0')).join('')}`
+      const label = (match[4] || '').trim()
+      colors.push({ ...this.createPaletteColor(hex), name: normalizeHex(label) || label === 'Untitled' ? '' : label })
     })
 
     if (colors.length === 0) {
@@ -1115,22 +961,10 @@ export class ColorCollection {
     }
 
     return {
-      colors: colors.map((color) => ({
-        hex: color.hex,
-        r: color.rgb.r,
-        g: color.rgb.g,
-        b: color.rgb.b,
-        timestamp: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-        lastUsed: new Date().toISOString(),
-        id: Date.now() + Math.random(),
-        tags: [],
-        isFavorite: false,
-        usageCount: 0
-      })),
+      colors: colors.map((color) => this.sanitizeImportedColor(color)),
       palettes: [
         {
-          id: Date.now() + Math.random(),
+          id: createId(),
           name: paletteName,
           colors,
           timestamp: new Date().toISOString(),
@@ -1145,7 +979,7 @@ export class ColorCollection {
 
   parseCssImport(content) {
     const matches = content.match(/#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b/g) || []
-    const unique = [...new Set(matches.map((match) => this.normalizeHex(match)).filter(Boolean))]
+    const unique = [...new Set(matches.map((match) => normalizeHex(match)).filter(Boolean))]
 
     if (unique.length === 0) {
       throw new Error('No HEX colors found in CSS')
@@ -1154,22 +988,10 @@ export class ColorCollection {
     const paletteColors = unique.map((hex) => this.createPaletteColor(hex))
 
     return {
-      colors: paletteColors.map((color) => ({
-        hex: color.hex,
-        r: color.rgb.r,
-        g: color.rgb.g,
-        b: color.rgb.b,
-        timestamp: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-        lastUsed: new Date().toISOString(),
-        id: Date.now() + Math.random(),
-        tags: [],
-        isFavorite: false,
-        usageCount: 0
-      })),
+      colors: paletteColors.map((color) => this.sanitizeImportedColor(color)),
       palettes: [
         {
-          id: Date.now() + Math.random(),
+          id: createId(),
           name: 'Imported CSS Palette',
           colors: paletteColors,
           timestamp: new Date().toISOString(),
@@ -1183,37 +1005,20 @@ export class ColorCollection {
   }
 
   sanitizeImportedColor(entry) {
-    if (typeof entry === 'string') {
-      const normalized = this.normalizeHex(entry)
-      if (!normalized) return null
-      const rgb = this.hexToRgb(normalized)
-      return {
-        hex: normalized,
-        r: rgb.r,
-        g: rgb.g,
-        b: rgb.b,
-        timestamp: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-        lastUsed: new Date().toISOString(),
-        id: Date.now() + Math.random(),
-        tags: [],
-        isFavorite: false,
-        usageCount: 0
-      }
-    }
+    if (typeof entry === 'string') return this.sanitizeImportedColor({ hex: entry })
 
     if (!entry || typeof entry !== 'object') return null
-    const normalized = this.normalizeHex(entry.hex)
+    const normalized = normalizeHex(entry.hex)
     if (!normalized) return null
 
-    const rgb = this.hexToRgb(normalized)
+    const rgb = hexToRgb(normalized)
     return {
       ...entry,
       hex: normalized,
       r: Number.isFinite(entry.r) ? entry.r : rgb.r,
       g: Number.isFinite(entry.g) ? entry.g : rgb.g,
       b: Number.isFinite(entry.b) ? entry.b : rgb.b,
-      id: entry.id || Date.now() + Math.random(),
+      id: entry.id || createId(),
       timestamp: entry.timestamp || new Date().toISOString(),
       createdAt: entry.createdAt || entry.timestamp || new Date().toISOString(),
       lastUsed: entry.lastUsed || entry.timestamp || new Date().toISOString(),
@@ -1229,16 +1034,16 @@ export class ColorCollection {
     const colors = entry.colors
       .map((color) => {
         if (typeof color === 'string') {
-          const normalized = this.normalizeHex(color)
+          const normalized = normalizeHex(color)
           return normalized ? this.createPaletteColor(normalized) : null
         }
-        const normalized = this.normalizeHex(color?.hex)
+        const normalized = normalizeHex(color?.hex)
         if (!normalized) return null
         return {
           ...color,
           hex: normalized,
-          rgb: color.rgb || this.hexToRgb(normalized),
-          id: color.id || Date.now() + Math.random(),
+          rgb: color.rgb || hexToRgb(normalized),
+          id: color.id || createId(),
           timestamp: color.timestamp || new Date().toISOString()
         }
       })
@@ -1248,7 +1053,7 @@ export class ColorCollection {
 
     return {
       ...entry,
-      id: entry.id || Date.now() + Math.random(),
+      id: entry.id || createId(),
       name: (entry.name || 'Imported Palette').toString().slice(0, 80),
       colors,
       timestamp: entry.timestamp || new Date().toISOString(),
@@ -1260,125 +1065,93 @@ export class ColorCollection {
   }
 
   createPaletteColor(hex) {
-    const normalized = this.normalizeHex(hex)
-    const rgb = this.hexToRgb(normalized)
+    const normalized = normalizeHex(hex)
+    const rgb = hexToRgb(normalized)
     return {
       hex: normalized,
       rgb,
       timestamp: new Date().toISOString(),
-      id: Date.now() + Math.random()
+      id: createId()
     }
   }
 
   mergeImportedData(imported) {
-    let addedColors = 0
-    let addedPalettes = 0
-
-    const existingColorHexes = new Set(
-      this.savedColors
-        .map((color) => this.normalizeHex(color.hex))
-        .filter(Boolean)
+    const added = { colors: 0, palettes: 0 }
+    // Ids from another browser may already be in use here
+    const withFreeId = (item, items) => (
+      items.some(({ id }) => String(id) === String(item.id)) ? { ...item, id: createId() } : item
     )
 
-    imported.colors.forEach((color) => {
-      const sanitized = this.sanitizeImportedColor(color)
-      if (!sanitized || existingColorHexes.has(sanitized.hex)) return
-      this.savedColors.push(sanitized)
-      existingColorHexes.add(sanitized.hex)
-      addedColors += 1
+    const signatures = new Set(paletteStore.load().map((palette) => this.getPaletteSignature(palette)))
+    const newPalettes = imported.palettes.filter((palette) => {
+      const signature = this.getPaletteSignature(palette)
+      return !signatures.has(signature) && signatures.add(signature)
     })
+    paletteStore.update((palettes) => {
+      newPalettes.forEach((palette) => palettes.push(withFreeId(palette, palettes)))
+      added.palettes = newPalettes.length
+    }, { silent: true })
 
-    const paletteSignatures = new Set(this.savedPalettes.map((palette) => this.getPaletteSignature(palette)))
-    imported.palettes.forEach((palette) => {
-      const sanitized = this.sanitizeImportedPalette(palette)
-      if (!sanitized) return
-
-      const signature = this.getPaletteSignature(sanitized)
-      if (paletteSignatures.has(signature)) return
-
-      this.savedPalettes.push(sanitized)
-      paletteSignatures.add(signature)
-      addedPalettes += 1
-
-      sanitized.colors.forEach((color) => {
-        const normalized = this.normalizeHex(color.hex)
-        if (!normalized || existingColorHexes.has(normalized)) return
-        const rgb = this.hexToRgb(normalized)
-        this.savedColors.push({
-          hex: normalized,
-          r: rgb.r,
-          g: rgb.g,
-          b: rgb.b,
-          timestamp: new Date().toISOString(),
-          createdAt: new Date().toISOString(),
-          lastUsed: new Date().toISOString(),
-          id: Date.now() + Math.random(),
-          tags: [],
-          isFavorite: false,
-          usageCount: 0
-        })
-        existingColorHexes.add(normalized)
-        addedColors += 1
+    colorStore.update((colors) => {
+      const hexes = new Set(colors.map((color) => normalizeHex(color.hex)))
+      const candidates = [
+        ...imported.colors,
+        ...newPalettes.flatMap((palette) => palette.colors.map((color) => this.sanitizeImportedColor(color.hex)))
+      ]
+      candidates.forEach((color) => {
+        if (hexes.has(color.hex)) return
+        hexes.add(color.hex)
+        colors.push(withFreeId(color, colors))
+        added.colors += 1
       })
     })
 
-    localStorage.setItem('savedColors', JSON.stringify(this.savedColors))
-    localStorage.setItem('savedPalettes', JSON.stringify(this.savedPalettes))
-
-    return { colors: addedColors, palettes: addedPalettes }
+    return added
   }
 
   getPaletteSignature(palette) {
-    const name = (palette.name || '').trim().toLowerCase()
-    const colorSignature = (palette.colors || [])
-      .map((color) => this.normalizeHex(color?.hex))
-      .filter(Boolean)
-      .join(',')
-    return `${name}:${colorSignature}`
+    const hexes = itemHexes(palette).map(normalizeHex).filter(Boolean)
+    return `${palette.name.trim().toLowerCase()}:${hexes.join(',')}`
   }
 
-  getExportHexes() {
-    const sourceHexes = this.currentView === 'palettes'
-      ? this.savedPalettes.flatMap((palette) =>
-          (palette.colors || [])
-            .map((color) => this.normalizeHex(color?.hex))
-            .filter(Boolean)
-        )
-      : this.savedColors
-          .map((color) => this.normalizeHex(color.hex))
-          .filter(Boolean)
-
-    return [...new Set(sourceHexes)]
+  // Unique colors of the current view, with their names where they have one
+  getExportColors() {
+    const colors = new Map()
+    const source = this.currentView === 'palettes' ? this.savedPalettes.flatMap((palette) => palette.colors) : this.savedColors
+    source.forEach((color) => {
+      const hex = normalizeHex(color.hex)
+      if (hex && !colors.has(hex)) colors.set(hex, { hex, name: color.name || colorStore.find(hex)?.name || '' })
+    })
+    return [...colors.values()]
   }
 
-  buildGplContent(hexes) {
-    const lines = [
+  buildGplContent(colors) {
+    return [
       'GIMP Palette',
       `Name: Color Awesome ${this.currentView === 'palettes' ? 'Palettes' : 'Colors'}`,
       'Columns: 8',
-      '#'
-    ]
-
-    hexes.forEach((hex) => {
-      const rgb = this.hexToRgb(hex)
-      lines.push(`${rgb.r} ${rgb.g} ${rgb.b} ${hex}`)
-    })
-
-    return lines.join('\n')
+      '#',
+      ...colors.map(({ hex, name }) => {
+        const { r, g, b } = hexToRgb(hex)
+        return `${r} ${g} ${b} ${name.replace(/\s+/g, ' ') || hex}`
+      })
+    ].join('\n')
   }
 
-  buildCssVariablesContent(hexes) {
-    const lines = [
-      `/* Exported from Color Awesome on ${new Date().toISOString()} */`,
-      ':root {'
-    ]
-
-    hexes.forEach((hex, index) => {
-      lines.push(`  --color-awesome-${index + 1}: ${hex};`)
+  buildCssVariablesContent(colors) {
+    const used = new Set()
+    const variables = colors.map(({ hex, name }, index) => {
+      const slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')
+      const isUsable = slug && !used.has(slug)
+      if (isUsable) used.add(slug)
+      return `  --${isUsable ? slug : `color-awesome-${index + 1}`}: ${hex};`
     })
-    lines.push('}')
-
-    return lines.join('\n')
+    return [
+      `/* Exported from Color Awesome on ${new Date().toISOString()} */`,
+      ':root {',
+      ...variables,
+      '}'
+    ].join('\n')
   }
 
   downloadTextFile(fileName, content, mimeType) {
@@ -1394,39 +1167,12 @@ export class ColorCollection {
   }
 
   clearAll() {
-    const confirmMessage = this.currentView === 'colors' 
-      ? 'Are you sure you want to delete all saved colors?' 
-      : 'Are you sure you want to delete all saved palettes?'
-    
-    if (confirm(confirmMessage)) {
-      if (this.currentView === 'colors') {
-        this.savedColors = []
-        localStorage.setItem('savedColors', JSON.stringify([]))
-      } else {
-        this.savedPalettes = []
-        localStorage.setItem('savedPalettes', JSON.stringify([]))
-      }
-      
-      this.renderContent()
-      this.showToast('All data cleared!')
-    }
-  }
+    const isColors = this.currentView === 'colors'
+    const items = isColors ? this.savedColors : this.savedPalettes
+    if (items.length === 0) return
 
-  getAllTags() {
-    const allTags = new Set()
-    
-    this.savedColors.forEach(color => {
-      if (color.tags) {
-        color.tags.forEach(tag => allTags.add(tag))
-      }
-    })
-    
-    this.savedPalettes.forEach(palette => {
-      if (palette.tags) {
-        palette.tags.forEach(tag => allTags.add(tag))
-      }
-    })
-    
-    return Array.from(allTags).sort()
+    const label = plural(items.length, isColors ? 'color' : 'palette')
+    if (!confirm(`Delete ${label} from your collection?`)) return
+    removeWithUndo(isColors ? colorStore : paletteStore, items.map((item) => item.id), `Deleted ${label}`)
   }
 }

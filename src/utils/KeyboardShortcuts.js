@@ -3,6 +3,15 @@
  * Handles global keyboard shortcuts and accessibility
  */
 
+import { showToast } from './toast.js'
+
+const COMMANDS = [
+  { action: 'converter', label: 'Color Converter', key: '1' },
+  { action: 'image-picker', label: 'Image Color Picker', key: '2' },
+  { action: 'collection', label: 'Color Collection', key: '3' },
+  { action: 'tools', label: 'Tools', key: '4' }
+]
+
 export class KeyboardShortcuts {
   constructor(app) {
     this.app = app
@@ -35,22 +44,34 @@ export class KeyboardShortcuts {
 
   init() {
     document.addEventListener('keydown', (e) => this.handleKeydown(e))
+    document.addEventListener('paste', (e) => this.handlePaste(e))
     this.setupAccessibilityAttributes()
   }
 
   handleKeydown(e) {
     const key = this.getKeyString(e)
+    const isEditing = e.target.matches('input, textarea, [contenteditable]')
     
     // Don't trigger shortcuts when typing in inputs
-    if (e.target.matches('input, textarea, [contenteditable]')) {
-      // Only allow escape and some ctrl shortcuts
-      if (key !== 'escape' && !key.startsWith('ctrl+')) return
-    }
+    // Only allow escape and some ctrl shortcuts
+    if (isEditing && key !== 'escape' && !key.startsWith('ctrl+')) return
+
+    // Leave copy and paste to the browser wherever it has something to act on
+    if (isEditing && (key === 'ctrl+c' || key === 'ctrl+v')) return
+    if (key === 'ctrl+c' && window.getSelection()?.toString()) return
 
     const shortcut = this.shortcuts.get(key)
     if (shortcut) {
       e.preventDefault()
       shortcut()
+    }
+  }
+
+  // Lets the HEX field accept any CSS color, e.g. "rgb(255, 0, 0)"
+  handlePaste(e) {
+    if (e.target.id !== 'hex-input') return
+    if (this.applyColor(e.clipboardData?.getData('text') || '')) {
+      e.preventDefault()
     }
   }
 
@@ -78,48 +99,71 @@ export class KeyboardShortcuts {
     const palette = document.createElement('div')
     palette.id = 'command-palette'
     palette.className = 'fixed inset-0 z-50 flex items-start justify-center pt-16 px-4'
+    palette.setAttribute('role', 'dialog')
+    palette.setAttribute('aria-modal', 'true')
+    palette.setAttribute('aria-label', 'Command palette')
     palette.innerHTML = `
       <div class="fixed inset-0 bg-black/50 animate-fade-in" onclick="this.parentElement.remove()"></div>
-      <div class="bg-white rounded-lg shadow-xl max-w-lg w-full animate-scale-in">
+      <div class="relative bg-white rounded-lg shadow-xl max-w-lg w-full animate-scale-in">
         <div class="p-4">
           <input 
             type="text" 
             placeholder="Type a command..."
+            aria-label="Type a command"
             class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-            autofocus
           />
-          <div class="mt-4 space-y-2" id="command-results">
-            <div class="text-sm text-gray-600">Quick actions:</div>
-            <div class="command-item p-2 hover:bg-gray-100 rounded cursor-pointer" data-action="converter">
-              <span class="font-medium">Color Converter</span>
-              <span class="text-gray-500 ml-2">Press 1</span>
-            </div>
-            <div class="command-item p-2 hover:bg-gray-100 rounded cursor-pointer" data-action="image-picker">
-              <span class="font-medium">Image Color Picker</span>
-              <span class="text-gray-500 ml-2">Press 2</span>
-            </div>
-            <div class="command-item p-2 hover:bg-gray-100 rounded cursor-pointer" data-action="collection">
-              <span class="font-medium">Color Collection</span>
-              <span class="text-gray-500 ml-2">Press 3</span>
-            </div>
-            <div class="command-item p-2 hover:bg-gray-100 rounded cursor-pointer" data-action="tools">
-              <span class="font-medium">Tools</span>
-              <span class="text-gray-500 ml-2">Press 4</span>
-            </div>
-          </div>
+          <div class="mt-4 space-y-2" id="command-results"></div>
         </div>
       </div>
     `
     
     document.body.appendChild(palette)
     
-    // Handle command selection
-    palette.addEventListener('click', (e) => {
-      const item = e.target.closest('.command-item')
-      if (item) {
-        const action = item.dataset.action
-        this.app.switchView(action)
-        palette.remove()
+    const input = palette.querySelector('input')
+    const results = palette.querySelector('#command-results')
+    let matches = []
+    let activeIndex = 0
+
+    const renderResults = () => {
+      const query = input.value.trim().toLowerCase()
+      matches = COMMANDS.filter(({ label }) => label.toLowerCase().includes(query))
+      activeIndex = Math.max(0, Math.min(activeIndex, matches.length - 1))
+      results.innerHTML = matches.length === 0
+        ? '<div class="text-sm text-gray-600">No matching commands</div>'
+        : `
+          <div class="text-sm text-gray-600">Quick actions:</div>
+          ${matches.map(({ action, label, key }, index) => `
+            <button type="button" class="command-item block w-full text-left p-2 hover:bg-gray-100 rounded cursor-pointer ${index === activeIndex ? 'bg-gray-100' : ''}" data-action="${action}">
+              <span class="font-medium">${label}</span>
+              <span class="text-gray-500 ml-2">Press ${key}</span>
+            </button>
+          `).join('')}
+        `
+    }
+
+    const runCommand = (action) => {
+      palette.remove()
+      this.app.switchView(action)
+    }
+
+    results.addEventListener('click', (e) => {
+      const item = /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest('.command-item'))
+      if (item) runCommand(item.dataset.action)
+    })
+
+    input.addEventListener('input', () => {
+      activeIndex = 0
+      renderResults()
+    })
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && matches[activeIndex]) {
+        e.preventDefault()
+        runCommand(matches[activeIndex].action)
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        activeIndex += e.key === 'ArrowDown' ? 1 : -1
+        renderResults()
       }
     })
 
@@ -129,6 +173,9 @@ export class KeyboardShortcuts {
         palette.remove()
       }
     })
+
+    renderResults()
+    input.focus()
   }
 
   showShortcutsHelp() {
@@ -143,7 +190,7 @@ export class KeyboardShortcuts {
     help.className = 'fixed inset-0 z-50 flex items-center justify-center px-4'
     help.innerHTML = `
       <div class="fixed inset-0 bg-black/50 animate-fade-in" onclick="this.parentElement.remove()"></div>
-      <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full animate-scale-in max-h-[90vh] overflow-y-auto">
+      <div class="relative bg-white rounded-lg shadow-xl max-w-2xl w-full animate-scale-in max-h-[90vh] overflow-y-auto">
         <div class="p-6">
           <div class="flex justify-between items-center mb-6">
             <h2 class="text-xl font-bold">Keyboard Shortcuts</h2>
@@ -209,7 +256,7 @@ export class KeyboardShortcuts {
 
   handleEscape() {
     // Close any open modals or cancel current actions
-    const modals = document.querySelectorAll('[id$="-palette"], [id$="-help"], .modal, [data-modal]')
+    const modals = document.querySelectorAll('#command-palette, #shortcuts-help, #analysis-modal, .modal, [data-modal]')
     modals.forEach(modal => modal.remove())
     
     // Reset any active states
@@ -219,7 +266,9 @@ export class KeyboardShortcuts {
 
   copyCurrentColor() {
     // Try to find and copy the current color being displayed
-    const colorDisplay = document.querySelector('.color-preview, .current-color, [data-color]')
+    const colorDisplay = /** @type {HTMLElement} */ (
+      document.querySelector('.color-preview, .current-color, [data-color]')
+    )
     if (colorDisplay) {
       const color = colorDisplay.style.backgroundColor || colorDisplay.dataset.color
       if (color) {
@@ -232,36 +281,41 @@ export class KeyboardShortcuts {
 
   pasteColor() {
     navigator.clipboard.readText().then(text => {
-      // Try to parse the pasted text as a color
-      if (this.isValidColor(text)) {
-        // Find color input and set the value
-        const colorInput = document.querySelector(
-          '#hex-input, input[type="color"], input[name*="color"]'
-        )
-        if (colorInput) {
-          const value = colorInput.id === 'hex-input' ? this.toHexColor(text) : text
-          colorInput.value = value
-          colorInput.dispatchEvent(new Event('input', { bubbles: true }))
-          this.showToast('Color pasted!')
-        }
-      }
+      this.applyColor(text)
     }).catch(() => {
       this.showToast('Could not paste color', 'error')
     })
   }
 
+  // Puts the text into the color input if it is a color; returns whether it did
+  applyColor(text) {
+    if (!this.isValidColor(text)) return false
+
+    const colorInput = /** @type {HTMLInputElement} */ (document.querySelector(
+      '#hex-input, input[type="color"], input[name*="color"]'
+    ))
+    if (!colorInput) return false
+
+    colorInput.value = colorInput.id === 'hex-input' ? this.toHexColor(text) : text
+    colorInput.dispatchEvent(new Event('input', { bubbles: true }))
+    this.showToast('Color pasted!')
+    return true
+  }
+
   saveCurrentColor() {
     // Trigger save action if available
-    const saveButton = document.querySelector(
+    const saveButton = /** @type {HTMLElement} */ (document.querySelector(
       '#save-color, .save-color-btn, [data-action="save"], .save-color, button[onclick*="save"]'
-    )
+    ))
     if (saveButton) {
       saveButton.click()
     }
   }
 
   focusSearch() {
-    const searchInput = document.querySelector('input[type="search"], input[placeholder*="search"], .search-input')
+    const searchInput = /** @type {HTMLInputElement} */ (
+      document.querySelector('input[type="search"], input[placeholder*="search"], .search-input')
+    )
     if (searchInput) {
       searchInput.focus()
       searchInput.select()
@@ -269,7 +323,9 @@ export class KeyboardShortcuts {
   }
 
   toggleFavorites() {
-    const favoritesButton = document.querySelector('[data-filter="favorites"], .favorites-filter')
+    const favoritesButton = /** @type {HTMLElement} */ (
+      document.querySelector('[data-filter="favorites"], .favorites-filter')
+    )
     if (favoritesButton) {
       favoritesButton.click()
     }
@@ -304,7 +360,9 @@ export class KeyboardShortcuts {
     })
 
     // Enhance color swatches
-    const colorSwatches = document.querySelectorAll('.color-swatch, [data-color]')
+    const colorSwatches = /** @type {NodeListOf<HTMLElement>} */ (
+      document.querySelectorAll('.color-swatch, [data-color]')
+    )
     colorSwatches.forEach(swatch => {
       if (!swatch.getAttribute('aria-label')) {
         const color = swatch.dataset.color || swatch.style.backgroundColor
@@ -357,16 +415,6 @@ export class KeyboardShortcuts {
   }
 
   showToast(message, type = 'success') {
-    const toast = document.createElement('div')
-    toast.className = `fixed bottom-4 right-4 z-50 px-4 py-2 rounded-lg text-white animate-slide-up ${
-      type === 'error' ? 'bg-red-500' : 'bg-green-500'
-    }`
-    toast.textContent = message
-    document.body.appendChild(toast)
-    
-    setTimeout(() => {
-      toast.classList.add('animate-fade-out')
-      setTimeout(() => toast.remove(), 300)
-    }, 3000)
+    showToast(message, { type })
   }
 }

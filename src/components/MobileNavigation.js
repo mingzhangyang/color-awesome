@@ -109,7 +109,7 @@ export class MobileNavigation {
     const navItems = document.querySelectorAll('.mobile-nav-item')
     navItems.forEach(item => {
       item.classList.remove('active')
-      if (item.dataset.view === view) {
+      if (item.getAttribute('data-view') === view) {
         item.classList.add('active')
       }
     })

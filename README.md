@@ -20,7 +20,7 @@ Extract dominant colors and pick precise pixels from uploaded images.
 
 - **Color conversion**: HEX, RGB, HSL, HSV, CMYK, LAB with live preview
 - **Image color picker**: Drag-and-drop, click-to-pick, dominant colors, palettes
-- **Collection management**: Save, tag, favorite, search, filter, sort, drag-and-drop
+- **Collection management**: Save from any swatch, name, tag, favorite, search (also by color word, e.g. "blue"), sort, reorder, undo deletes, and turn a selection into a palette
 - **Shareable deep links**: `/convert?hex=...`, `/palette?name=...&colors=...`
 - **Palette I/O formats**: Import/Export JSON, GPL, and CSS Variables
 - **Keyboard-first UX**: Command palette and shortcuts for speed
@@ -76,6 +76,10 @@ npm run worker:deploy
 - Unit/Integration: `npm run test` or `npm run test:run`
 - Coverage: `npm run test:coverage`
 - E2E (Playwright): `npm run test:e2e` (ensure the dev server is running)
+- Lint: `npm run lint` (`npm run lint:fix` applies safe fixes)
+- Types: `npm run type-check` (checks the JavaScript sources through JSDoc)
+
+GitHub Actions runs lint, type-check, unit/integration tests, the build and the browser tests (Chromium, Firefox, WebKit and two phone profiles) on every push (`.github/workflows/ci.yml`).
 
 ## Keyboard Shortcuts
 

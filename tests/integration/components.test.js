@@ -376,7 +376,6 @@ describe('Component Integration Tests', () => {
 
   describe('Performance Integration', () => {
     it('should optimize large color collections with virtual scrolling', () => {
-      const container = document.getElementById('app')
       const itemHeight = 60
       const containerHeight = 300
       const totalItems = 1000
