@@ -52,8 +52,8 @@ test('a saved color opens in the converter, and Back returns to the collection',
 
 test('colors can be dragged into a lasting order', async ({ page }) => {
   await openCollection(page)
-  // Headless Firefox sometimes shifts its window frame just after a page opens,
-  // and a click made at that moment is lost, so make sure the mode is on
+  // In automated Firefox the content area sometimes moves on screen during a test
+  // (cause unknown) and a click made then is lost, so make sure the mode is on
   const organize = page.locator('#toggle-drag-mode')
   await expect(async () => {
     if (await organize.getAttribute('aria-pressed') !== 'true') await organize.click()
