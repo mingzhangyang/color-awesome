@@ -1,3 +1,5 @@
+import { copyText } from '../utils/clipboard.js'
+import { track } from '../utils/analytics.js'
 import { colorStore, watchSaved } from '../utils/colorStore.js'
 import { showToast } from '../utils/toast.js'
 import { handleSaveButtonClick, renderSaveButton, savePalette, updateSaveButtons } from './saveActions.js'
@@ -374,7 +376,7 @@ export class ImageColorPicker {
       const img = new Image()
       
       img.onload = () => {
-        this.displayImage(img)
+        this.displayImage(img, 'file')
       }
       img.onerror = () => this.reportUnreadableFile()
       
@@ -385,6 +387,7 @@ export class ImageColorPicker {
   }
 
   reportUnreadableFile() {
+    track('image_load_error', 'file')
     showToast('That file could not be read as an image', { type: 'error' })
     // Lets the same file be chosen again, for example after it has been repaired
     const input = this.getElement('image-input')
@@ -395,6 +398,7 @@ export class ImageColorPicker {
     // Basic URL validation
     if (!url.match(/^https?:\/\/.+\.(jpg|jpeg|png|gif|webp|bmp)(\?.*)?$/i) && 
         !url.match(/^https?:\/\/.+/i)) {
+      track('image_load_error', 'invalid_url')
       alert('Please enter a valid image URL')
       return
     }
@@ -408,7 +412,7 @@ export class ImageColorPicker {
     loadUrlBtn.disabled = true
     
     img.onload = () => {
-      this.displayImage(img)
+      this.displayImage(img, 'url')
       loadUrlBtn.textContent = originalText
       loadUrlBtn.disabled = false
       
@@ -418,6 +422,7 @@ export class ImageColorPicker {
     }
     
     img.onerror = () => {
+      track('image_load_error', 'url')
       alert('Failed to load image from URL. Please check the URL and try again.')
       loadUrlBtn.textContent = originalText
       loadUrlBtn.disabled = false
@@ -428,7 +433,7 @@ export class ImageColorPicker {
     img.src = url
   }
 
-  displayImage(img) {
+  displayImage(img, source) {
     const canvasContainer = this.getElement('canvas-container')
     const canvas = this.getElement('image-canvas')
     const ctx = canvas.getContext('2d')
@@ -459,6 +464,7 @@ export class ImageColorPicker {
 
     // Show canvas
     canvasContainer.classList.remove('hidden')
+    track('image_ready', source)
     
     // Clear previous colors
     this.extractedColors = []
@@ -504,6 +510,7 @@ export class ImageColorPicker {
     this.extractedColors.push(colorData)
     this.updateColorGrid()
 
+    track('color_pick', 'pixel')
     // Show extracted colors section
     this.getElement('extracted-colors-section').classList.remove('hidden')
   }
@@ -557,8 +564,7 @@ export class ImageColorPicker {
       colorGrid.querySelectorAll('.extracted-color-tile').forEach(tile => {
         tile.addEventListener('click', () => {
           const hex = tile.dataset.hex
-          navigator.clipboard.writeText(hex)
-          this.showToast(`Copied ${hex}`)
+          copyText(hex, `Copied ${hex}`, 'hex')
         })
       })
       
@@ -633,6 +639,7 @@ export class ImageColorPicker {
       }
 
       this.applyExtractedColors(colors)
+      if (this.extractedColors.length) track('color_pick', 'dominant')
       this.showToast(`Found ${colors.length} dominant colors!`)
     } finally {
       if (extractButton) {
@@ -672,6 +679,7 @@ export class ImageColorPicker {
       }
 
       this.applyExtractedColors(colors)
+      if (this.extractedColors.length) track('color_pick', 'palette')
       this.showToast(`Generated palette with ${colors.length} harmonious colors!`)
     } finally {
       if (paletteButton) {

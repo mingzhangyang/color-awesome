@@ -113,7 +113,8 @@ test('Escape closes dialogs but keeps page buttons', async ({ page }) => {
   await expect(page.locator('#save-palette')).toHaveCount(1)
 })
 
-test('clicking a saved swatch copies it', async ({ page }) => {
+test('clicking a saved swatch copies it', async ({ page, context, browserName }) => {
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-write'])
   await openCollection(page)
   await page.locator('.color-swatch-btn').first().click()
 

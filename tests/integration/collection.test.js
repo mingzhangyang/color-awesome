@@ -211,12 +211,61 @@ describe('collection page', () => {
     expect(shown()).toEqual(['#ff8800'])
   })
 
-  it('counts copying as use without reordering the list', () => {
+  it('does not count a rejected clipboard write as a copy or a use', async () => {
+    openCollection()
+    vi.stubGlobal('gtag', vi.fn())
+    navigator.clipboard.writeText.mockRejectedValueOnce(new Error('denied'))
+    act('copy', 1)
+    await vi.waitFor(() => expect(window.gtag).toHaveBeenCalledTimes(1))
+    expect(window.gtag.mock.calls[0][1]).toBe('copy_failed')
+    expect(stored()[0].usageCount).toBe(1)
+    expect($('.toast-item').textContent).toContain('Could not copy')
+  })
+
+  it('counts new items and actual favorite changes only after storage succeeds', () => {
+    vi.stubGlobal('gtag', vi.fn())
+    const color = colorStore.add('#123456')
+    colorStore.add('#123456')
+    colorStore.add('invalid')
+    colorStore.patch([color.id], { isFavorite: true })
+    colorStore.patch([color.id], { isFavorite: true })
+    colorStore.patch([color.id], { isFavorite: false })
+    paletteStore.add('Private', ['#123456'])
+    localStorage.setItem = () => { throw new Error('full') }
+    expect(() => colorStore.add('#abcdef')).toThrow('full')
+    expect(window.gtag.mock.calls.map(([, event, data]) => [event, data.method])).toEqual([
+      ['collection_save', 'color'], ['favorite_add', 'color'], ['favorite_remove', 'color'],
+      ['collection_save', 'palette']
+    ])
+  })
+
+  it('counts export starts only after handing the file to the browser', () => {
+    const collection = openCollection([])
+    vi.stubGlobal('gtag', vi.fn())
+    collection.downloadTextFile = vi.fn()
+    choose('#export-format', 'css')
+    collection.exportData()
+    expect(window.gtag).not.toHaveBeenCalled()
+    colorStore.add('#123456')
+    window.gtag.mockClear()
+    for (const format of ['css', 'gpl', 'json']) {
+      choose('#export-format', format)
+      collection.exportData()
+    }
+    expect(window.gtag.mock.calls.map(([, event, data]) => [event, data.method])).toEqual(
+      ['css', 'gpl', 'json'].map((method) => ['collection_export_start', method])
+    )
+    collection.downloadTextFile.mockImplementation(() => { throw new Error('blocked') })
+    expect(() => collection.exportData()).toThrow('blocked')
+    expect(window.gtag).toHaveBeenCalledTimes(3)
+  })
+
+  it('counts copying as use without reordering the list', async () => {
     openCollection()
     choose('#sort-options', 'most-used')
     const before = shown()
     for (let i = 0; i < 12; i += 1) act('copy', 4)
-    expect(stored()[3].usageCount).toBe(12)
+    await vi.waitFor(() => expect(stored()[3].usageCount).toBe(12))
     expect(shown()).toEqual(before)
     expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('#808080')
   })

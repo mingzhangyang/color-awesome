@@ -1,3 +1,5 @@
+import { copyText } from '../utils/clipboard.js'
+import { track } from '../utils/analytics.js'
 import {
   colorFamily, colorStore, createId, hexToHsl, hexToRgb, normalizeHex, paletteStore, savedTags, watchSaved
 } from '../utils/colorStore.js'
@@ -594,15 +596,15 @@ export class ColorCollection {
         this.refresh()
         return
       case 'copy-hex':
-        this.copyText(hex)
+        copyText(hex, `Copied ${hex}`, 'hex')
         return
     }
 
     if (!item) return
     switch (action) {
       case 'copy':
-        this.copyText(itemHexes(item).join(', '), isColors ? `Copied ${item.hex}` : 'Palette copied!')
-        store.recordUse(id)
+        copyText(itemHexes(item).join(', '), isColors ? `Copied ${item.hex}` : 'Palette copied!', isColors ? 'hex' : 'palette')
+          .then((copied) => { if (copied) store.recordUse(id) })
         break
       case 'favorite':
         store.patch([id], { isFavorite: !item.isFavorite })
@@ -637,11 +639,6 @@ export class ColorCollection {
     } else {
       openPaletteEditor(item, { onClose })
     }
-  }
-
-  copyText(text, message = `Copied ${text}`) {
-    navigator.clipboard.writeText(text)
-    showToast(message)
   }
 
   quickAdd(input) {
@@ -716,7 +713,7 @@ export class ColorCollection {
         break
       }
       case 'copy':
-        this.copyText(itemHexes({ colors }).join(', '), `Copied ${plural(colors.length, 'color')}`)
+        copyText(itemHexes({ colors }).join(', '), `Copied ${plural(colors.length, 'color')}`, 'bulk')
         break
       case 'delete':
         removeWithUndo(colorStore, ids, `Deleted ${plural(colors.length, 'color')}`)
@@ -772,7 +769,7 @@ export class ColorCollection {
     if (hexes.length === 0) return
 
     const params = new URLSearchParams({ name: palette.name, colors: hexes.join(',') })
-    this.copyText(`${window.location.origin}/palette?${params.toString()}`, 'Palette link copied!')
+    copyText(`${window.location.origin}/palette?${params.toString()}`, 'Palette link copied!', 'link')
   }
 
   dismissSharedPalette() {
@@ -835,7 +832,8 @@ export class ColorCollection {
         JSON.stringify(data, null, 2),
         'application/json'
       )
-      showToast('JSON export completed!')
+      track('collection_export_start', 'json')
+      showToast('JSON export started!')
       return
     }
 
@@ -852,7 +850,8 @@ export class ColorCollection {
         content,
         'text/plain'
       )
-      showToast('GPL export completed!')
+      track('collection_export_start', 'gpl')
+      showToast('GPL export started!')
       return
     }
 
@@ -863,7 +862,8 @@ export class ColorCollection {
         content,
         'text/css'
       )
-      showToast('CSS variables export completed!')
+      track('collection_export_start', 'css')
+      showToast('CSS variables export started!')
     }
   }
 

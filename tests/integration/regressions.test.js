@@ -159,9 +159,13 @@ describe('ImageColorPicker', () => {
     const { picker, container, canvas } = createLoadedPicker(zoom)
     const position = { clientX: 10 + 60.5 * zoom, clientY: 20 + 30.5 * zoom, bubbles: true }
 
+    vi.stubGlobal('gtag', vi.fn())
     canvas.dispatchEvent(new MouseEvent('mousemove', position))
+    picker.pickColorFromCanvas({ clientX: -1, clientY: -1 })
+    expect(window.gtag).not.toHaveBeenCalled()
     canvas.dispatchEvent(new MouseEvent('click', position))
 
+    expect(window.gtag).toHaveBeenCalledExactlyOnceWith('event', 'color_pick', expect.objectContaining({ method: 'pixel' }))
     expect(picker.extractedColors.map((color) => color.position)).toEqual([{ x: 60, y: 30 }])
     expect(container.querySelector('#live-color-hex').textContent).toBe('#3c1e00')
   })

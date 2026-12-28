@@ -1,3 +1,4 @@
+import { copyText } from '../utils/clipboard.js'
 import { AdComponent } from './AdComponent.js'
 import { colorStore, watchSaved } from '../utils/colorStore.js'
 import { showToast } from '../utils/toast.js'
@@ -320,8 +321,7 @@ export class ColorConverter {
     if (copyHex) {
       copyHex.addEventListener('click', () => {
         const hex = getElement('hex-input').value
-        navigator.clipboard.writeText(hex)
-        this.showToast('HEX copied!')
+        copyText(hex, 'HEX copied!', 'hex')
       })
     }
 
@@ -331,8 +331,7 @@ export class ColorConverter {
         const r = getElement('rgb-r').value
         const g = getElement('rgb-g').value
         const b = getElement('rgb-b').value
-        navigator.clipboard.writeText(`rgb(${r}, ${g}, ${b})`)
-        this.showToast('RGB copied!')
+        copyText(`rgb(${r}, ${g}, ${b})`, 'RGB copied!', 'rgb')
       })
     }
 
@@ -342,8 +341,7 @@ export class ColorConverter {
         const h = getElement('hsl-h').value
         const s = getElement('hsl-s').value
         const l = getElement('hsl-l').value
-        navigator.clipboard.writeText(`hsl(${h}, ${s}%, ${l}%)`)
-        this.showToast('HSL copied!')
+        copyText(`hsl(${h}, ${s}%, ${l}%)`, 'HSL copied!', 'hsl')
       })
     }
 
@@ -353,8 +351,7 @@ export class ColorConverter {
         const h = getElement('hsv-h').value
         const s = getElement('hsv-s').value
         const v = getElement('hsv-v').value
-        navigator.clipboard.writeText(`hsv(${h}, ${s}%, ${v}%)`)
-        this.showToast('HSV copied!')
+        copyText(`hsv(${h}, ${s}%, ${v}%)`, 'HSV copied!', 'hsv')
       })
     }
 
@@ -365,8 +362,7 @@ export class ColorConverter {
         const m = getElement('cmyk-m').value
         const y = getElement('cmyk-y').value
         const k = getElement('cmyk-k').value
-        navigator.clipboard.writeText(`cmyk(${c}%, ${m}%, ${y}%, ${k}%)`)
-        this.showToast('CMYK copied!')
+        copyText(`cmyk(${c}%, ${m}%, ${y}%, ${k}%)`, 'CMYK copied!', 'cmyk')
       })
     }
 
@@ -376,8 +372,7 @@ export class ColorConverter {
         const l = getElement('lab-l').value
         const a = getElement('lab-a').value
         const b = getElement('lab-b').value
-        navigator.clipboard.writeText(`lab(${l}, ${a}, ${b})`)
-        this.showToast('LAB copied!')
+        copyText(`lab(${l}, ${a}, ${b})`, 'LAB copied!', 'lab')
       })
     }
 
@@ -425,8 +420,7 @@ export class ColorConverter {
         if (handleSaveButtonClick(e)) return
         const tile = e.target.closest('.harmony-color-tile')
         if (tile && tile.dataset.hex) {
-          navigator.clipboard.writeText(tile.dataset.hex)
-          this.showToast(`Copied ${tile.dataset.hex}`)
+          copyText(tile.dataset.hex, `Copied ${tile.dataset.hex}`, 'hex')
         }
       })
     }
@@ -936,8 +930,7 @@ export class ColorConverter {
 
   copyShareLink() {
     const shareUrl = this.buildShareUrl()
-    navigator.clipboard.writeText(shareUrl)
-    this.showToast('Share link copied!')
+    copyText(shareUrl, 'Share link copied!', 'link')
   }
 
   emitShareState() {
