@@ -1,6 +1,6 @@
+import { copyText } from '../utils/clipboard.js'
 import { hexToHsl, hexToRgb, parseTags, savedTags } from '../utils/colorStore.js'
 import { escapeHtml } from '../utils/html.js'
-import { showToast } from '../utils/toast.js'
 
 function describeColor(hex) {
   const { r, g, b } = hexToRgb(hex)
@@ -106,8 +106,7 @@ export function openEditDialog({ title, item, tagsOnly = false, onSave, onOpenCo
       dialog.remove()
       onOpenColor(item.hex)
     } else if (target.dataset.copy) {
-      navigator.clipboard.writeText(target.dataset.copy)
-      showToast(`Copied ${target.dataset.copy}`)
+      copyText(target.dataset.copy, `Copied ${target.dataset.copy}`, 'editor')
     } else if (target.dataset.tag) {
       const tags = parseTags(tagsInput.value)
       const tag = target.dataset.tag

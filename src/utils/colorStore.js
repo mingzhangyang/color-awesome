@@ -1,3 +1,5 @@
+import { track } from './analytics.js'
+
 /**
  * Single source of truth for saved colors and palettes (localStorage).
  *
@@ -160,10 +162,18 @@ function createStore(key, isValid, clean = cleanItem) {
     /** Merges `changes` into every item with a matching id. */
     patch(ids, changes, options) {
       const wanted = new Set([...ids].map(String))
-      return update((items) => items.map((item) => {
+      let favoriteEvent = ''
+      const saved = update((items) => items.map((item) => {
         if (!wanted.has(String(item.id))) return item
-        return { ...item, ...(typeof changes === 'function' ? changes(item) : changes) }
+        const next = { ...item, ...(typeof changes === 'function' ? changes(item) : changes) }
+        if (Boolean(next.isFavorite) !== Boolean(item.isFavorite)) {
+          favoriteEvent = next.isFavorite ? 'favorite_add' : 'favorite_remove'
+        }
+        return next
       }), options)
+      // One event per committed action, including multi-select and the editor.
+      if (favoriteEvent) track(favoriteEvent, key === 'savedColors' ? 'color' : 'palette')
+      return saved
     }
   }
 }
@@ -200,6 +210,7 @@ export const colorStore = {
       ...extra
     }
     colors.update((items) => { items.push(color) })
+    track('collection_save', 'color')
     return color
   },
 
@@ -234,6 +245,7 @@ export const paletteStore = {
       ...extra
     }
     palettes.update((items) => { items.push(palette) })
+    track('collection_save', 'palette')
     return palette
   }
 }

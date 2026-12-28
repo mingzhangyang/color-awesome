@@ -1,3 +1,4 @@
+import { copyText } from './clipboard.js'
 /**
  * Keyboard Shortcuts Manager for Color Awesome
  * Handles global keyboard shortcuts and accessibility
@@ -272,9 +273,7 @@ export class KeyboardShortcuts {
     if (colorDisplay) {
       const color = colorDisplay.style.backgroundColor || colorDisplay.dataset.color
       if (color) {
-        navigator.clipboard.writeText(color).then(() => {
-          this.showToast('Color copied to clipboard!')
-        })
+        copyText(color, 'Color copied to clipboard!', 'shortcut')
       }
     }
   }

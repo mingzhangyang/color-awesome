@@ -91,7 +91,8 @@ test.describe('Color Awesome E2E Tests', () => {
       await expect(page.locator('.color-item')).toContainText('#7c3aed')
     })
 
-    test('should copy color to clipboard', async ({ page }) => {
+    test('should copy color to clipboard', async ({ page, context, browserName }) => {
+      if (browserName === 'chromium') await context.grantPermissions(['clipboard-write'])
       await page.fill('#hex-input', '#ff6b35')
       await page.click('#copy-hex')
       await expect(page.locator('.toast-item')).toContainText('HEX copied')

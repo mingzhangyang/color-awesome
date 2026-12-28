@@ -1,3 +1,4 @@
+import { trackView } from './utils/analytics.js'
 import { Navigation } from './components/Navigation.js'
 import { MobileNavigation } from './components/MobileNavigation.js'
 import { ColorConverter } from './components/ColorConverter.js'
@@ -432,9 +433,7 @@ export class App {
 
     this.previousView = this.currentView
     this.currentView = view
-    this.isSwitchingView = true
     this.renderCurrentView()
-    this.isSwitchingView = false
 
     if (this.mobileNavigation) {
       this.mobileNavigation.updateActiveView(view)
@@ -477,8 +476,8 @@ export class App {
       this.converterLandingPath = state.sharePath
     }
 
-    // While switching views, switchView adds the history entry itself
-    if (this.currentView !== 'converter' || this.isSwitchingView) return
+    // Rendering (including first load and Back) must preserve the landing URL and campaign.
+    if (this.currentView !== 'converter' || this.isTransitioning) return
 
     const targetUrl = this.buildConverterUrl(this.converterShareState)
     const currentUrl = `${window.location.pathname}${window.location.search}`
@@ -766,6 +765,7 @@ export class App {
     }
 
     document.title = target.title
+    trackView()
     this.setCanonicalUrl(target.url)
     this.setMetaByName('description', target.description)
     this.setMetaByProperty('og:title', target.title)
